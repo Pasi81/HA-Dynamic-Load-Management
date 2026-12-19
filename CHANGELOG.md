@@ -1,5 +1,12 @@
 # Changelog
 
+# V0.0.9
+
+### Fixed
+
+- Fix the custom panel element name so Home Assistant can mount the graphical setup interface.
+- Add a regression test that checks the Home Assistant registration name matches the JavaScript custom element.
+
 # V0.0.8
 
 ### Added

@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+# V0.0.9
+
+- Keep the custom panel's Home Assistant webcomponent name identical to the JavaScript custom-element name so the frontend can mount the panel.
+
 # V0.0.8
 
 - Replace the step-based setup manager with an administrator-only custom panel that displays the complete distribution hierarchy and places add/edit/remove actions alongside each item.

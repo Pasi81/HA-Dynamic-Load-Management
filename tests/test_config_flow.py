@@ -2,6 +2,7 @@
 
 import importlib
 from pathlib import Path
+import re
 import sys
 import types
 import unittest
@@ -81,6 +82,20 @@ class SetupFlowTests(unittest.IsolatedAsyncioTestCase):
         result = await options_flow.async_step_init()
 
         self.assertEqual(result, {"type": "abort", "reason": "configure_in_panel"})
+
+
+class PanelRegistrationTests(unittest.TestCase):
+    def test_registered_web_component_matches_javascript_definition(self):
+        panel_source = (ROOT / "panel.py").read_text(encoding="utf-8")
+        javascript_source = (
+            ROOT / "static" / "panel.js"
+        ).read_text(encoding="utf-8")
+        registered = re.search(r'webcomponent_name="([^"]+)"', panel_source)
+        defined = re.search(r'customElements\.define\("([^"]+)"', javascript_source)
+
+        self.assertIsNotNone(registered)
+        self.assertIsNotNone(defined)
+        self.assertEqual(registered.group(1), defined.group(1))
 
 
 if __name__ == "__main__":

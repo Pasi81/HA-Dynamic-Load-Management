@@ -80,7 +80,7 @@ async def async_register_panel(hass: HomeAssistant, entry) -> None:
         hass=hass,
         frontend_url_path=PANEL_URL,
         config_panel_domain=DOMAIN,
-        webcomponent_name=f"{DOMAIN}-panel",
+        webcomponent_name="dynamic-load-management-panel",
         module_url=f"{PANEL_PATH}/panel.js",
         sidebar_title="Lastmanagement",
         sidebar_icon="mdi:transmission-tower",
