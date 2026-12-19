@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+# V0.1.5
+
+- On controller errors, best-effort set each charger's current output to `min_amp` only when `min_amp` does not exceed the current request. Never send a positive fallback above the request; keep the calculated result unknown and report fallback failures because service calls do not confirm physical current.
+
 # V0.1.4
 
 - Set the default maximum sensor age to 60 seconds for new or missing configuration values while preserving explicitly saved values and allowing shorter configured thresholds.

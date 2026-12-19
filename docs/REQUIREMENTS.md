@@ -13,4 +13,5 @@
 - Allow users to edit distribution and charger display names without changing stable internal IDs or Home Assistant entity IDs.
 - Allow entity IDs in setup fields to be typed or pasted, with autocomplete suggestions filtered by entity domain.
 - Reject invalid or unavailable measurements and attempt to stop chargers on errors.
+- On controller errors, attempt the configured minimum-current output only when it does not exceed the current external request; otherwise do not send a positive fallback.
 - Explicitly document safety limitations and do not replace independent electrical protection.

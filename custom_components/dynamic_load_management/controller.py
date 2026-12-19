@@ -151,6 +151,37 @@ class Controller:
         if failed:
             raise RuntimeError("Cannot stop chargers: " + ", ".join(failed))
 
+    async def set_minimum_current_fallback(self):
+        """Attempt the minimum limit without exceeding each external request."""
+        sent = []
+        skipped = []
+        failed = []
+        for charger in self.config["chargers"]:
+            charger_id = charger["id"]
+            minimum = charger.get("min_amp", 6)
+            if minimum > self.requests[charger_id]:
+                skipped.append(charger_id)
+                _LOGGER.warning(
+                    "Minimum-current fallback skipped for %s: request is below min_amp",
+                    charger_id,
+                )
+                continue
+            try:
+                await self.command(charger["output"], minimum)
+                sent.append(charger_id)
+            except Exception:
+                failed.append(charger_id)
+                _LOGGER.exception("Minimum-current fallback failed for %s", charger_id)
+
+        details = []
+        if sent:
+            details.append("minimum-current command sent: " + ", ".join(sent))
+        if skipped:
+            details.append("minimum-current fallback skipped below request: " + ", ".join(skipped))
+        if failed:
+            details.append("minimum-current command failed: " + ", ".join(failed))
+        return "; ".join(details)
+
     async def shutdown(self):
         async with self.lock:
             self.closed = True
@@ -209,4 +240,7 @@ class Controller:
                     await self.stop_all()
                 except Exception as stop_error:
                     self.status += "; stop failed: " + str(stop_error)
+                fallback_status = await self.set_minimum_current_fallback()
+                if fallback_status:
+                    self.status += "; " + fallback_status
             self.notify()

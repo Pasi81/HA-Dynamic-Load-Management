@@ -1,5 +1,12 @@
 # Changelog
 
+# V0.1.5
+
+### Changed
+
+- On controller errors, attempt to set each charger output to its configured minimum current only when that value does not exceed the current external request.
+- Keep the calculated current unknown on errors and report skipped or failed fallback commands; Home Assistant service success does not confirm physical current.
+
 # V0.1.4
 
 ### Changed

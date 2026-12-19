@@ -102,6 +102,29 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(controller.healthy)
         self.assertIsNone(controller.allowed["car"])
         self.assertNotIn("turn_on", [call[1] for call in instance.services.calls])
+        self.assertIn(
+            ("number", "set_value", {"entity_id": "number.limit", "value": 6}),
+            [(domain, service, data) for domain, service, data in instance.services.calls],
+        )
+
+    async def test_minimum_fallback_never_exceeds_request(self):
+        for request, expected in ((8, 6), (5, None)):
+            with self.subTest(request=request):
+                instance = hass()
+                instance.states["sensor.l1"].state = "unavailable"
+                controller = controller_module.Controller(instance, config())
+                controller.requests["car"] = request
+
+                with self.assertLogs("dlm_test.controller", level="ERROR"):
+                    await controller.run()
+
+                limits = [
+                    data["value"]
+                    for _, service, data in instance.services.calls
+                    if service == "set_value" and data["entity_id"] == "number.limit"
+                ]
+                self.assertEqual(limits, [] if expected is None else [expected])
+                self.assertIsNone(controller.allowed["car"])
 
     async def test_stale_or_wrong_unit_stops(self):
         for kind in ("stale", "unit"):
