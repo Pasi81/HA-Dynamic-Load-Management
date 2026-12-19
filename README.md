@@ -1,6 +1,6 @@
 # Dynamic Load Management
 
-Version: V0.0.1
+Version: V0.0.2
 
 Herstellerunabhängiger, phasengenauer und kaskadierbarer Lastmanagement-Prototyp für Home Assistant. Er verteilt externe Ladewünsche nach Priorität auf mehrere Ladestationen und berücksichtigt die Stromgrenzen jeder übergeordneten Verteilung.
 
@@ -8,7 +8,9 @@ Herstellerunabhängiger, phasengenauer und kaskadierbarer Lastmanagement-Prototy
 
 ## Installation
 
-1. `custom_components/dynamic_load_management` in das Verzeichnis `custom_components` der Home-Assistant-Konfiguration kopieren.
+Die Integration kann manuell installiert oder über HACS als benutzerdefiniertes Repository vom Typ **Integration** hinzugefügt werden.
+
+1. Für die manuelle Installation `custom_components/dynamic_load_management` in das Verzeichnis `custom_components` der Home-Assistant-Konfiguration kopieren. Für HACS das GitHub-Repository als benutzerdefiniertes Repository hinzufügen und die Integration herunterladen.
 2. Home Assistant neu starten und unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** „Dynamic Load Management“ auswählen.
 3. Die JSON-Beispieltopologie vollständig an die tatsächlichen Verteilungen, Phasen und Entitäten anpassen. **Die Beispielentitäten sind keine funktionsfähige Hardwarekonfiguration.**
 4. Vor Anschluss realer Aktoren zunächst mit simulierten Entitäten prüfen. Einstellungen können später über die Integrationsoptionen geändert werden.

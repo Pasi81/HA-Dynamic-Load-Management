@@ -1,5 +1,11 @@
 # Changelog
 
+## V0.0.2
+
+### Added
+
+- HACS repository metadata and custom-repository installation instructions.
+
 ## V0.0.1
 
 ### Added

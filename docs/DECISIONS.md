@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+## V0.0.2
+
+- Include the minimal HACS repository metadata so the integration can be installed from HACS as a custom repository.
+
 ## V0.0.1
 
 - Use existing Home Assistant entities rather than vendor-specific APIs.
