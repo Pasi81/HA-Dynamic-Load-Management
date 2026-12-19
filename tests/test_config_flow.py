@@ -46,6 +46,14 @@ def _install_home_assistant_stubs():
     config_entries.OptionsFlow = FlowBase
     homeassistant.config_entries = config_entries
 
+    const = types.ModuleType("homeassistant.const")
+    const.Platform = types.SimpleNamespace(
+        NUMBER="number",
+        SENSOR="sensor",
+        BINARY_SENSOR="binary_sensor",
+    )
+    homeassistant.const = const
+
     util = types.ModuleType("homeassistant.util")
     util.dt = types.SimpleNamespace()
     helpers = types.ModuleType("homeassistant.helpers")
@@ -65,6 +73,7 @@ def _install_home_assistant_stubs():
     sys.modules.update({
         "homeassistant": homeassistant,
         "homeassistant.config_entries": config_entries,
+        "homeassistant.const": const,
         "homeassistant.util": util,
         "homeassistant.helpers": helpers,
         "homeassistant.helpers.selector": selector,

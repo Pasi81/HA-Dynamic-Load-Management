@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+## V0.0.6
+
+- Check out the triggering tag in the release workflow so GitHub CLI can verify it before publishing the versioned release.
+
 ## V0.0.5
 
 - Automatically publish GitHub releases for numeric version tags, matching the integration manifest; without a release HACS reports the default-branch commit hash.

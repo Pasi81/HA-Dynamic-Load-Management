@@ -1,5 +1,12 @@
 # Changelog
 
+## V0.0.6
+
+### Fixed
+
+- Check out the tagged repository in the release workflow before creating the GitHub release.
+- Add the missing Home Assistant platform stub required to run setup manager tests.
+
 ## V0.0.5
 
 ### Fixed
