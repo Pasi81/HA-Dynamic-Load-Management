@@ -1,5 +1,11 @@
 # Changelog
 
+# V0.1.4
+
+### Changed
+
+- Increase the default maximum measurement age to 60 seconds while preserving existing saved values and allowing users to configure shorter intervals.
+
 # V0.1.3
 
 ### Added

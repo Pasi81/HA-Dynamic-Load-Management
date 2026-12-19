@@ -69,7 +69,7 @@ class SetupFlowTests(unittest.IsolatedAsyncioTestCase):
             {
                 "margin": 1,
                 "interval": 5,
-                "max_age": 20,
+                "max_age": 60,
                 "nodes": [],
                 "chargers": [],
             },

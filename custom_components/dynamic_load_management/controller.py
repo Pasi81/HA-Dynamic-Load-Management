@@ -76,7 +76,7 @@ def validate(config):
         priority = charger.get("priority", 1)
         if not isinstance(priority, int) or isinstance(priority, bool):
             raise ValueError("Invalid priority")
-    for name, default, minimum in (("margin", 1, 0), ("interval", 5, 1), ("max_age", 20, 1)):
+    for name, default, minimum in (("margin", 1, 0), ("interval", 5, 1), ("max_age", 60, 1)):
         value = config.get(name, default)
         if not finite_number(value) or value < minimum:
             raise ValueError("Invalid " + name)
@@ -115,7 +115,7 @@ class Controller:
         if state is None or state.state in ("unknown", "unavailable", "none", ""):
             raise ValueError("Missing or unavailable sensor: " + entity_id)
         age = (dt_util.utcnow() - state.last_updated).total_seconds()
-        if age > self.config.get("max_age", 20):
+        if age > self.config.get("max_age", 60):
             raise ValueError("Stale sensor: " + entity_id)
         if state.attributes.get("unit_of_measurement") != "A":
             raise ValueError("Sensor must report amperes: " + entity_id)

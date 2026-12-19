@@ -26,7 +26,7 @@ class DlmFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "topology": {
                     "margin": 1,
                     "interval": 5,
-                    "max_age": 20,
+                    "max_age": 60,
                     "nodes": [],
                     "chargers": [],
                 }

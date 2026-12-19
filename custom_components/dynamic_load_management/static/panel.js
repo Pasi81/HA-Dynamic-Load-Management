@@ -246,7 +246,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       return { value: null, error: "measurementInvalid" };
     }
     const updatedAt = Date.parse(state.last_updated);
-    if (!Number.isFinite(updatedAt) || Date.now() - updatedAt > (this._config.max_age ?? 20) * 1000) {
+    if (!Number.isFinite(updatedAt) || Date.now() - updatedAt > (this._config.max_age ?? 60) * 1000) {
       return { value: null, error: "measurementStale" };
     }
     const value = Number(state.state);
@@ -521,7 +521,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
 
   _render() {
     if (!this.shadowRoot) return;
-    const config = this._config || { margin: 1, interval: 5, max_age: 20, nodes: [], chargers: [] };
+    const config = this._config || { margin: 1, interval: 5, max_age: 60, nodes: [], chargers: [] };
     const roots = config.nodes.filter((node) => node.parent === null);
     const isOverview = this._view === "overview";
     const tree = this._loading

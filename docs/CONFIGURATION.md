@@ -4,7 +4,7 @@ Die Einrichtung erfolgt im eigenen Lastmanagement-Panel; JSON muss nicht eingege
 
 Über das Schieberegler-Symbol oben rechts öffnen Sie den Einrichtungseditor. Dieser zeigt die Stromverteilungen als Anlagenbaum und die zugehörigen Ladestationen direkt unter ihrer versorgenden Verteilung. Über die Plus-Schaltflächen an einer Verteilung lassen sich Unterverteilungen und Ladestationen genau dort ergänzen. Bearbeiten und Entfernen befinden sich an den jeweiligen Karten. Die allgemeinen Einstellungen sind separat am oberen Rand erreichbar. Das Panel kann jederzeit erneut geöffnet werden. Änderungen werden einzeln gespeichert, serverseitig validiert und anschließend durch Neuladen der Integration übernommen.
 
-Die Grundeinstellungen umfassen freizuhaltende Stromreserve, Prüfintervall und maximales Messwertalter. Eine Stromverteilung enthält einen eindeutigen technischen Schlüssel, eine optionale übergeordnete Stromverteilung, Stromgrenzen für die Außenleiter L1–L3 und je einen Strommesssensor. Ladestationen werden direkt unter ihrer Stromverteilung angezeigt. Beim Bearbeiten können Sie den Anzeigenamen ändern; der technische Schlüssel bleibt unverändert. So bleiben Verweise in der Topologie und Home-Assistant-Entitäts-IDs stabil. Bei Ladestationen legen Sie außerdem verwendete Außenleiter, Bedienreihenfolge, Mindest- und Maximalstrom sowie die Art der Stromvorgabe fest. Die Messsensoren werden passend zu den aktivierten Außenleitern eingeblendet. Entitätsfelder bieten nach Typ gefilterte Vorschläge; Sie können eine Entitäts-ID aber auch direkt eintippen oder einfügen. Ein bereits gespeicherter Wert bleibt bearbeitbar, auch wenn er aktuell nicht in Home Assistant verfügbar ist.
+Die Grundeinstellungen umfassen freizuhaltende Stromreserve, Prüfintervall und maximales Messwertalter. Bei neuen Einrichtungen beträgt das Standard-Messwertalter 60 Sekunden; kürzere Werte können weiterhin eingestellt werden. Bereits gespeicherte Werte bleiben bei einem Update unverändert und lassen sich im Einstellungsdialog anpassen. Eine Stromverteilung enthält einen eindeutigen technischen Schlüssel, eine optionale übergeordnete Stromverteilung, Stromgrenzen für die Außenleiter L1–L3 und je einen Strommesssensor. Ladestationen werden direkt unter ihrer Stromverteilung angezeigt. Beim Bearbeiten können Sie den Anzeigenamen ändern; der technische Schlüssel bleibt unverändert. So bleiben Verweise in der Topologie und Home-Assistant-Entitäts-IDs stabil. Bei Ladestationen legen Sie außerdem verwendete Außenleiter, Bedienreihenfolge, Mindest- und Maximalstrom sowie die Art der Stromvorgabe fest. Die Messsensoren werden passend zu den aktivierten Außenleitern eingeblendet. Entitätsfelder bieten nach Typ gefilterte Vorschläge; Sie können eine Entitäts-ID aber auch direkt eintippen oder einfügen. Ein bereits gespeicherter Wert bleibt bearbeitbar, auch wenn er aktuell nicht in Home Assistant verfügbar ist.
 
 Ein neuer Eintrag beginnt mit einer leeren Topologie. Mindestens eine Stromverteilung muss gespeichert werden, bevor der Controller startet; Ladestationen können später ergänzt werden. Eine Verteilung ohne Ladestation ist zulässig.
 
@@ -14,7 +14,7 @@ Die folgende Topologie zeigt das gespeicherte Datenmodell als Referenz. Sie muss
 {
   "margin": 1,
   "interval": 5,
-  "max_age": 20,
+  "max_age": 60,
   "nodes": [
     {
       "id": "haus",
@@ -42,7 +42,7 @@ Die folgende Topologie zeigt das gespeicherte Datenmodell als Referenz. Sie muss
 }
 ```
 
-`limits`, `min_amp`, `max_amp` und `margin` sind Ampere; `interval` und `max_age` Sekunden. `parent` verweist auf eine andere Verteilung oder ist `null`. Einphasige Wallboxen erhalten z. B. `["l1"]` und nur einen passenden Stromsensor. Niedrigere ganzzahlige `priority`-Werte werden zuerst bedient, bei Gleichstand entscheidet die ID. Die Zuteilung erfolgt in ganzen Ampere, höchstens bis zum Wunsch und `max_amp`; unter `min_amp` wird pausiert.
+`limits`, `min_amp`, `max_amp` und `margin` sind Ampere; `interval` und `max_age` Sekunden. `max_age` beträgt bei neuen Einrichtungen standardmäßig 60 Sekunden und kann bis auf 1 Sekunde reduziert werden. `parent` verweist auf eine andere Verteilung oder ist `null`. Einphasige Wallboxen erhalten z. B. `["l1"]` und nur einen passenden Stromsensor. Niedrigere ganzzahlige `priority`-Werte werden zuerst bedient, bei Gleichstand entscheidet die ID. Die Zuteilung erfolgt in ganzen Ampere, höchstens bis zum Wunsch und `max_amp`; unter `min_amp` wird pausiert.
 
 `display_name` ist optional und wird im Anlagenbaum angezeigt. Fehlt der Anzeigename oder ist er leer, wird `id` angezeigt. `id` bleibt der technische Schlüssel und darf nach dem Erstellen nicht geändert werden; bei Ladestationen ist er Teil der eindeutigen Home-Assistant-Entitäts-IDs.
 

@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+# V0.1.4
+
+- Set the default maximum sensor age to 60 seconds for new or missing configuration values while preserving explicitly saved values and allowing shorter configured thresholds.
+
 # V0.1.3
 
 - Display each charger's calculated allowed current from the existing Home Assistant sensor. Identify the sensor through explicit charger ID and measurement-role attributes so the panel does not duplicate allocator logic or depend on a changeable entity ID.

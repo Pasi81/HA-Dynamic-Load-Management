@@ -62,6 +62,27 @@ def hass():
 
 
 class ControllerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_measurement_age_is_sixty_seconds(self):
+        instance = hass()
+        instance.states["sensor.l1"].last_updated -= timedelta(seconds=30)
+        controller = controller_module.Controller(instance, config())
+        controller.requests["car"] = 16
+
+        await controller.run()
+
+        self.assertTrue(controller.healthy)
+        self.assertEqual(controller.allowed, {"car": 9})
+
+    def test_explicit_measurement_age_remains_configurable(self):
+        instance = hass()
+        instance.states["sensor.l1"].last_updated -= timedelta(seconds=30)
+        topology = config()
+        topology["max_age"] = 10
+        controller = controller_module.Controller(instance, topology)
+
+        with self.assertRaisesRegex(ValueError, "Stale sensor"):
+            controller.read("sensor.l1", allow_negative=True)
+
     async def test_stops_before_enabling_and_limits_request(self):
         instance = hass()
         controller = controller_module.Controller(instance, config())
