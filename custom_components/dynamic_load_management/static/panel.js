@@ -1,0 +1,637 @@
+class DynamicLoadManagementPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = null;
+    this._entryId = null;
+    this._dialog = null;
+    this._chargerDraft = null;
+    this._error = "";
+    this._notice = "";
+    this._loading = true;
+    this._saving = false;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._loaded) {
+      this._loaded = true;
+      this._load();
+    }
+  }
+
+  set narrow(narrow) {
+    this._narrow = narrow;
+    this._render();
+  }
+
+  set panel(panel) {
+    this._panel = panel;
+    this._render();
+  }
+
+  _text(key) {
+    const german = {
+      title: "Lastmanagement",
+      intro: "Hier sehen Sie alle Stromverteilungen und Ladestationen. Mit den Plus-Schaltflächen ergänzen Sie Ihre Anlage direkt an der passenden Stelle.",
+      warning: "Experimentell: nicht als alleinigen Überlastschutz verwenden. Eine unabhängige elektrische Schutzeinrichtung ist erforderlich.",
+      settings: "Allgemeine Einstellungen",
+      reserve: "Freizuhaltende Stromreserve (Ampere)",
+      interval: "Prüfintervall (Sekunden)",
+      maxAge: "Maximales Messwertalter (Sekunden)",
+      mainDistribution: "Hauptverteilung hinzufügen",
+      childDistribution: "Unterverteilung hinzufügen",
+      charger: "Ladestation hinzufügen",
+      edit: "Bearbeiten",
+      remove: "Entfernen",
+      save: "Änderungen speichern",
+      cancel: "Abbrechen",
+      add: "Hinzufügen",
+      nodeName: "Name der Stromverteilung",
+      parent: "Übergeordnete Stromverteilung",
+      noParent: "Keine – dies ist eine Hauptverteilung",
+      limit: "Stromgrenze Außenleiter",
+      sensor: "Strommesssensor Außenleiter",
+      chargerName: "Name der Ladestation",
+      connectedNode: "Versorgende Stromverteilung",
+      phases: "Verwendete Außenleiter",
+      priority: "Bedienreihenfolge (kleinere Zahl zuerst)",
+      minimum: "Mindestladestrom (Ampere)",
+      maximum: "Maximaler Ladestrom (Ampere)",
+      mode: "Art der Stromvorgabe",
+      forward: "Begrenzten Ladestrom direkt weitergeben",
+      separate: "Ladewunsch und Stromgrenze getrennt ausgeben",
+      chargerSensor: "Strommesssensor der Ladestation",
+      currentOutput: "Zahlen-Entität für den zulässigen Ladestrom",
+      requestedOutput: "Zahlen-Entität für den externen Ladewunsch",
+      enableOutput: "Schalter zum Freigeben oder Pausieren",
+      noNodes: "Noch keine Stromverteilung eingerichtet.",
+      noChargers: "In dieser Stromverteilung sind noch keine Ladestationen eingerichtet.",
+      none: "Keine",
+      amps: "A",
+      phases: "Außenleiter",
+      emptySensors: "Für jede Phase ist ein Messsensor in Ampere erforderlich.",
+      saved: "Einrichtung gespeichert. Home Assistant übernimmt die Änderungen.",
+      loading: "Einrichtung wird geladen …",
+      saving: "Änderungen werden gespeichert …",
+      retry: "Erneut versuchen",
+      dependentNode: "Diese Stromverteilung enthält noch Unterverteilungen oder Ladestationen. Verschieben oder entfernen Sie diese zuerst.",
+      deleteNodeConfirm: "Stromverteilung wirklich entfernen?",
+      deleteChargerConfirm: "Ladestation wirklich entfernen?",
+      duplicateName: "Dieser Name wird bereits verwendet.",
+      noPhase: "Wählen Sie mindestens einen Außenleiter aus.",
+      invalidRange: "Der Mindestladestrom darf den maximalen Ladestrom nicht überschreiten.",
+      settingsSaved: "Einstellungen gespeichert.",
+      close: "Schließen",
+      helpLink: "Sicherheitshinweise und Dokumentation",
+      loadError: "Die Einrichtung konnte nicht geladen werden.",
+    };
+    const english = {
+      title: "Load management",
+      intro: "All electrical distributions and charging stations are shown here. Use the plus buttons to add equipment where it belongs.",
+      warning: "Experimental: do not use as the only overload protection. Independent electrical protection is required.",
+      settings: "General settings",
+      reserve: "Current reserve to keep unused (amperes)",
+      interval: "Check interval (seconds)",
+      maxAge: "Maximum measurement age (seconds)",
+      mainDistribution: "Add main distribution",
+      childDistribution: "Add sub-distribution",
+      charger: "Add charging station",
+      edit: "Edit",
+      remove: "Remove",
+      save: "Save changes",
+      cancel: "Cancel",
+      add: "Add",
+      nodeName: "Electrical distribution name",
+      parent: "Upstream electrical distribution",
+      noParent: "None — this is a main distribution",
+      limit: "Phase current limit",
+      sensor: "Phase current measurement sensor",
+      chargerName: "Charging station name",
+      connectedNode: "Supplying electrical distribution",
+      phases: "Phases in use",
+      priority: "Service order (lower number first)",
+      minimum: "Minimum charging current (amperes)",
+      maximum: "Maximum charging current (amperes)",
+      mode: "How the current is sent",
+      forward: "Send the permitted charging current directly",
+      separate: "Send the request and current limit separately",
+      chargerSensor: "Charging station current measurement sensor",
+      currentOutput: "Number entity for the permitted charging current",
+      requestedOutput: "Number entity for the external charging request",
+      enableOutput: "Switch to enable or pause charging",
+      noNodes: "No electrical distributions have been set up yet.",
+      noChargers: "No charging stations have been added to this distribution yet.",
+      none: "None",
+      amps: "A",
+      emptySensors: "A current measurement sensor in amperes is required for every phase.",
+      saved: "Setup saved. Home Assistant is applying the changes.",
+      loading: "Loading setup …",
+      saving: "Saving changes …",
+      retry: "Try again",
+      dependentNode: "This distribution still contains sub-distributions or charging stations. Move or remove them first.",
+      deleteNodeConfirm: "Remove this electrical distribution?",
+      deleteChargerConfirm: "Remove this charging station?",
+      duplicateName: "This name is already in use.",
+      noPhase: "Select at least one phase.",
+      invalidRange: "The minimum charging current cannot be greater than the maximum.",
+      settingsSaved: "Settings saved.",
+      close: "Close",
+      helpLink: "Safety information and documentation",
+      loadError: "The setup could not be loaded.",
+    };
+    const translations = this._isGerman() ? german : english;
+    return translations[key] || key;
+  }
+
+  _isGerman() {
+    return (this._hass?.language || "").toLowerCase().startsWith("de");
+  }
+
+  async _load() {
+    this._loading = true;
+    this._error = "";
+    this._render();
+    try {
+      this._entryId = this._panel?.config?.entry_id;
+      const result = await this._hass.callWS({
+        type: "dynamic_load_management/get_setup",
+        entry_id: this._entryId,
+      });
+      this._config = result.config;
+      this._loading = false;
+      this._render();
+    } catch (error) {
+      this._loading = false;
+      this._error = error?.message || this._text("loadError");
+      this._render();
+    }
+  }
+
+  _escape(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    })[character]);
+  }
+
+  _node(nodeId) {
+    return this._config.nodes.find((node) => node.id === nodeId);
+  }
+
+  _children(nodeId) {
+    return this._config.nodes.filter((node) => node.parent === nodeId);
+  }
+
+  _chargers(nodeId) {
+    return this._config.chargers.filter((charger) => charger.node === nodeId);
+  }
+
+  _descendants(nodeId) {
+    const found = new Set([nodeId]);
+    let updated = true;
+    while (updated) {
+      updated = false;
+      for (const node of this._config.nodes) {
+        if (found.has(node.parent) && !found.has(node.id)) {
+          found.add(node.id);
+          updated = true;
+        }
+      }
+    }
+    return found;
+  }
+
+  _phaseSummary(values) {
+    return ["l1", "l2", "l3"]
+      .map((phase) => `${phase.toUpperCase()} ${this._escape(values?.[phase] ?? "–")} ${this._text("amps")}`)
+      .join(" · ");
+  }
+
+  _renderCharger(charger) {
+    const phases = charger.phases.map((phase) => phase.toUpperCase()).join(", ");
+    return `
+      <article class="charger-card">
+        <div class="charger-symbol" aria-hidden="true">ϟ</div>
+        <div class="equipment-info">
+          <strong>${this._escape(charger.id)}</strong>
+          <span>${this._text("phases")}: ${this._escape(phases)} · ${this._escape(charger.min_amp)}–${this._escape(charger.max_amp)} ${this._text("amps")}</span>
+        </div>
+        <div class="equipment-actions">
+          <button class="text-button" data-action="edit-charger" data-id="${this._escape(charger.id)}">${this._text("edit")}</button>
+          <button class="icon-button danger" aria-label="${this._text("remove")} ${this._escape(charger.id)}" data-action="remove-charger" data-id="${this._escape(charger.id)}">×</button>
+        </div>
+      </article>`;
+  }
+
+  _renderNode(node, depth = 0) {
+    const children = this._children(node.id);
+    const chargers = this._chargers(node.id);
+    const dependent = children.length > 0 || chargers.length > 0;
+    return `
+      <section class="tree-branch" style="--depth:${depth}">
+        <article class="distribution-card">
+          <div class="distribution-info">
+            <strong>${this._escape(node.id)}</strong>
+            <span>${this._phaseSummary(node.limits)}</span>
+          </div>
+          <div class="equipment-actions">
+            <button class="text-button" data-action="edit-node" data-id="${this._escape(node.id)}">${this._text("edit")}</button>
+            <button class="icon-button danger" aria-label="${this._text("remove")} ${this._escape(node.id)}" title="${dependent ? this._text("dependentNode") : this._text("remove")}" ${dependent ? "disabled" : ""} data-action="remove-node" data-id="${this._escape(node.id)}">×</button>
+          </div>
+        </article>
+        <div class="branch-content">
+          ${chargers.length ? chargers.map((charger) => this._renderCharger(charger)).join("") : `<p class="empty-note">${this._text("noChargers")}</p>`}
+          <div class="add-actions">
+            <button class="add-link" data-action="add-child" data-id="${this._escape(node.id)}"><span aria-hidden="true">＋</span>${this._text("childDistribution")}</button>
+            <button class="add-link" data-action="add-charger" data-id="${this._escape(node.id)}"><span aria-hidden="true">＋</span>${this._text("charger")}</button>
+          </div>
+          ${children.map((child) => this._renderNode(child, depth + 1)).join("")}
+        </div>
+      </section>`;
+  }
+
+  _renderSettingsForm() {
+    if (this._dialog?.kind !== "settings") return "";
+    return `
+      <div class="overlay">
+        <form class="dialog" data-form="settings">
+          <h2>${this._text("settings")}</h2>
+          ${this._numberField("margin", this._text("reserve"), this._config.margin, 0, 0.1)}
+          ${this._numberField("interval", this._text("interval"), this._config.interval, 1, 1)}
+          ${this._numberField("max_age", this._text("maxAge"), this._config.max_age, 1, 1)}
+          ${this._formActions()}
+        </form>
+      </div>`;
+  }
+
+  _numberField(name, label, value, minimum, step) {
+    return `<label class="field">${this._escape(label)}<input name="${name}" type="number" min="${minimum}" step="${step}" value="${this._escape(value ?? "")}" required></label>`;
+  }
+
+  _entityOptions(domain, selected) {
+    const states = Object.values(this._hass?.states || {})
+      .filter((state) => state.entity_id.startsWith(`${domain}.`))
+      .sort((left, right) => left.entity_id.localeCompare(right.entity_id));
+    const selectedExists = states.some((state) => state.entity_id === selected);
+    const missingOption = selected && !selectedExists
+      ? `<option value="${this._escape(selected)}" selected>${this._escape(selected)} (${this._text("none")})</option>`
+      : "";
+    const options = states.map((state) => {
+      const label = state.attributes.friendly_name
+        ? `${state.attributes.friendly_name} · ${state.entity_id}`
+        : state.entity_id;
+      return `<option value="${this._escape(state.entity_id)}" ${state.entity_id === selected ? "selected" : ""}>${this._escape(label)}</option>`;
+    }).join("");
+    return `${missingOption}<option value="">${this._text("none")}</option>${options}`;
+  }
+
+  _entityField(name, label, domain, selected) {
+    return `<label class="field">${this._escape(label)}<select name="${name}" required>${this._entityOptions(domain, selected)}</select></label>`;
+  }
+
+  _renderNodeForm() {
+    if (!["node", "child"].includes(this._dialog?.kind)) return "";
+    const current = this._dialog.id ? this._node(this._dialog.id) : null;
+    const parentId = current?.parent ?? this._dialog.parent ?? "";
+    const excluded = current ? this._descendants(current.id) : new Set();
+    const parents = this._config.nodes
+      .filter((node) => !excluded.has(node.id))
+      .map((node) => `<option value="${this._escape(node.id)}" ${node.id === parentId ? "selected" : ""}>${this._escape(node.id)}</option>`)
+      .join("");
+    const parentChoices = `<option value="" ${parentId ? "" : "selected"}>${this._text("noParent")}</option>${parents}`;
+    const fields = ["l1", "l2", "l3"].map((phase) => `
+      <div class="phase-fields">
+        <h3>${this._text("limit")} ${phase.toUpperCase()}</h3>
+        ${this._numberField(`limit_${phase}`, this._text("limit"), current?.limits?.[phase], 0.1, 0.1)}
+        ${this._entityField(`sensor_${phase}`, this._text("sensor"), "sensor", current?.sensors?.[phase])}
+      </div>`).join("");
+    return `
+      <div class="overlay">
+        <form class="dialog" data-form="node">
+          <h2>${current ? this._text("edit") : this._text(parentId ? "childDistribution" : "mainDistribution")}</h2>
+          <label class="field">${this._text("nodeName")}<input name="id" value="${this._escape(current?.id || "")}" ${current ? "readonly" : ""} required></label>
+          <label class="field">${this._text("parent")}<select name="parent">${parentChoices}</select></label>
+          ${fields}
+          <p class="help">${this._text("emptySensors")}</p>
+          ${this._formActions()}
+        </form>
+      </div>`;
+  }
+
+  _renderChargerForm() {
+    if (!["charger", "edit-charger"].includes(this._dialog?.kind)) return "";
+    const current = this._dialog.id
+      ? this._config.chargers.find((charger) => charger.id === this._dialog.id)
+      : null;
+    const selectedNode = current?.node ?? this._dialog.node;
+    const nodes = this._config.nodes.map((node) =>
+      `<option value="${this._escape(node.id)}" ${(this._chargerDraft?.node || selectedNode) === node.id ? "selected" : ""}>${this._escape(node.id)}</option>`
+    ).join("");
+    const formValues = this._chargerDraft || {};
+    const phases = ["l1", "l2", "l3"].map((phase) => `
+      <label class="check-field">
+        <input type="checkbox" name="phase_${phase}" value="yes" ${(formValues[`phase_${phase}`] !== undefined ? formValues[`phase_${phase}`] === "yes" : current?.phases.includes(phase) ?? true) ? "checked" : ""}>
+        ${this._text("limit")} ${phase.toUpperCase()}
+      </label>`).join("");
+    const selectedPhases = ["l1", "l2", "l3"].filter((phase) =>
+      formValues[`phase_${phase}`] !== undefined
+        ? formValues[`phase_${phase}`] === "yes"
+        : current?.phases.includes(phase) ?? true
+    );
+    const sensorFields = selectedPhases.map((phase) =>
+      this._entityField(
+        `sensor_${phase}`,
+        `${this._text("chargerSensor")} ${phase.toUpperCase()}`,
+        "sensor",
+        formValues[`sensor_${phase}`] || current?.sensors?.[phase]
+      )
+    ).join("");
+    const selectedMode = formValues.mode || current?.mode || "forward";
+    return `
+      <div class="overlay">
+        <form class="dialog" data-form="charger">
+          <h2>${current ? this._text("edit") : this._text("charger")}</h2>
+          <label class="field">${this._text("chargerName")}<input name="id" value="${this._escape(formValues.id || current?.id || "")}" ${current ? "readonly" : ""} required></label>
+          <label class="field">${this._text("connectedNode")}<select name="node" required>${nodes}</select></label>
+          <fieldset class="phase-choice"><legend>${this._text("phases")}</legend>${phases}</fieldset>
+          <div class="phase-sensors">${sensorFields || `<p class="help">${this._text("noPhase")}</p>`}</div>
+          ${this._numberField("priority", this._text("priority"), formValues.priority ?? current?.priority ?? 1, 0, 1)}
+          ${this._numberField("min_amp", this._text("minimum"), formValues.min_amp ?? current?.min_amp ?? 6, 0.1, 0.1)}
+          ${this._numberField("max_amp", this._text("maximum"), formValues.max_amp ?? current?.max_amp ?? 16, 0.1, 0.1)}
+          <label class="field">${this._text("mode")}
+            <select name="mode">
+              <option value="forward" ${selectedMode === "forward" ? "selected" : ""}>${this._text("forward")}</option>
+              <option value="separate_limit" ${selectedMode === "separate_limit" ? "selected" : ""}>${this._text("separate")}</option>
+            </select>
+          </label>
+          ${this._entityField("output", this._text("currentOutput"), "number", formValues.output || current?.output)}
+          ${this._entityField("enable", this._text("enableOutput"), "switch", formValues.enable || current?.enable)}
+          ${selectedMode === "separate_limit" ? this._entityField("requested_output", this._text("requestedOutput"), "number", formValues.requested_output || current?.requested_output) : ""}
+          ${this._formActions()}
+        </form>
+      </div>`;
+  }
+
+  _formActions() {
+    return `
+      <div class="dialog-actions">
+        <button type="button" class="secondary-button" data-action="close-dialog">${this._text("cancel")}</button>
+        <button type="submit" class="primary-button">${this._text("save")}</button>
+      </div>`;
+  }
+
+  _render() {
+    if (!this.shadowRoot) return;
+    const config = this._config || { margin: 1, interval: 5, max_age: 20, nodes: [], chargers: [] };
+    const roots = config.nodes.filter((node) => node.parent === null);
+    const tree = this._loading
+      ? `<div class="empty-state">${this._text("loading")}</div>`
+      : roots.length
+        ? roots.map((node) => this._renderNode(node)).join("")
+        : `<div class="empty-state">${this._text("noNodes")}</div>`;
+    const modal = this._renderSettingsForm() || this._renderNodeForm() || this._renderChargerForm();
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display:block; min-height:100%; color:var(--primary-text-color); background:var(--primary-background-color); font-family:var(--paper-font-body1_-_font-family,Roboto,Noto,sans-serif); }
+        * { box-sizing:border-box; }
+        .page { width:min(1100px,100%); margin:0 auto; padding:32px 28px 64px; }
+        header { display:flex; justify-content:space-between; align-items:center; gap:20px; margin-bottom:22px; }
+        h1 { margin:0; font-size:clamp(26px,4vw,36px); letter-spacing:-.03em; }
+        h2 { margin:0 0 18px; font-size:22px; }
+        h3 { margin:12px 0 8px; font-size:15px; }
+        p { line-height:1.55; }
+        .intro,.warning,.distribution-card,.charger-card,.empty-state,.settings-card { border-radius:14px; }
+        .intro { padding:18px 22px; background:var(--card-background-color,#fff); border:1px solid var(--divider-color,#e4e6eb); margin-bottom:16px; }
+        .intro p { margin:0; max-width:76ch; }
+        .warning { background:var(--warning-color,#ff9800); color:var(--text-primary-color,#fff); padding:12px 16px; margin-bottom:24px; }
+        .warning p { margin:0; }
+        .top-actions { display:flex; justify-content:flex-end; margin-bottom:14px; }
+        .tree { display:flex; flex-direction:column; gap:12px; }
+        .tree-branch { min-width:0; }
+        .branch-content { margin:10px 0 0 14px; padding:4px 0 0 18px; border-left:2px solid var(--divider-color,#e4e6eb); display:flex; flex-direction:column; gap:10px; }
+        .distribution-card,.charger-card,.settings-card { display:flex; align-items:center; gap:16px; background:var(--card-background-color,#fff); border:1px solid var(--divider-color,#e4e6eb); padding:14px 18px; min-height:66px; }
+        .distribution-card { border-radius:12px; }
+        .charger-card { background:var(--secondary-background-color,#f3f4f7); border:0; border-radius:13px; margin:4px 0; }
+        .distribution-info,.equipment-info { display:flex; align-items:center; justify-content:space-between; gap:20px; flex:1; min-width:0; }
+        .distribution-info strong,.equipment-info strong { font-size:17px; overflow-wrap:anywhere; }
+        .distribution-info span,.equipment-info span { color:var(--secondary-text-color,#777); font-size:14px; text-align:right; }
+        .equipment-info { justify-content:flex-start; flex-direction:column; align-items:flex-start; gap:3px; }
+        .equipment-actions { display:flex; align-items:center; gap:8px; }
+        button { font:inherit; cursor:pointer; }
+        button:disabled { opacity:.45; cursor:not-allowed; }
+        .text-button,.icon-button,.add-link,.primary-button,.secondary-button { border:0; background:none; color:var(--primary-color,#03a9f4); }
+        .text-button { padding:8px 10px; border-radius:8px; }
+        .text-button:hover,.add-link:hover { background:var(--secondary-background-color,#f3f4f7); }
+        .icon-button { width:36px; height:36px; border-radius:50%; font-size:23px; line-height:1; }
+        .icon-button.danger { color:var(--error-color,#db4437); }
+        .charger-symbol { display:grid; place-items:center; width:38px; height:38px; flex:none; border-radius:50%; color:var(--primary-color,#03a9f4); background:var(--primary-background-color,#fff); font-size:23px; }
+        .add-actions { display:flex; flex-wrap:wrap; gap:6px 20px; margin:3px 0 8px; }
+        .add-link { display:inline-flex; align-items:center; gap:8px; text-align:left; padding:7px 10px; border-radius:8px; color:var(--secondary-text-color,#777); }
+        .add-link span { font-size:22px; line-height:1; color:var(--primary-color,#03a9f4); }
+        .primary-button,.secondary-button { padding:10px 17px; border:1px solid var(--primary-color,#03a9f4); border-radius:9px; }
+        .primary-button { background:var(--primary-color,#03a9f4); color:var(--text-primary-color,#fff); }
+        .secondary-button { color:var(--primary-color,#03a9f4); }
+        .settings-card { justify-content:space-between; margin-bottom:18px; }
+        .empty-state { padding:28px; border:1px dashed var(--divider-color,#bbb); color:var(--secondary-text-color,#777); text-align:center; }
+        .empty-note { color:var(--secondary-text-color,#777); margin:2px 0; font-size:14px; }
+        .overlay { position:fixed; z-index:1000; inset:0; display:grid; place-items:center; padding:20px; background:rgba(0,0,0,.42); }
+        .dialog { width:min(650px,100%); max-height:90vh; overflow:auto; padding:26px; border-radius:16px; background:var(--card-background-color,#fff); box-shadow:0 18px 60px rgba(0,0,0,.25); }
+        .field { display:flex; flex-direction:column; gap:7px; margin:14px 0; font-weight:500; }
+        input,select { width:100%; min-height:42px; border:1px solid var(--divider-color,#c9cdd4); border-radius:8px; padding:8px 10px; color:var(--primary-text-color); background:var(--card-background-color,#fff); font:inherit; }
+        input:focus,select:focus { outline:2px solid var(--primary-color,#03a9f4); outline-offset:1px; }
+        .phase-fields { padding:4px 14px 8px; margin:14px 0; border-left:3px solid var(--primary-color,#03a9f4); background:var(--secondary-background-color,#f7f7f8); }
+        .phase-choice { display:flex; flex-wrap:wrap; gap:8px 20px; margin:18px 0; border:1px solid var(--divider-color,#ddd); border-radius:10px; }
+        .phase-choice legend { padding:0 6px; }
+        .check-field { display:flex; align-items:center; gap:8px; padding:8px 0; }
+        .check-field input { width:18px; min-height:18px; }
+        .help { color:var(--secondary-text-color,#777); font-size:14px; }
+        .dialog-actions { position:sticky; bottom:-26px; display:flex; justify-content:flex-end; gap:10px; padding:18px 0 0; margin-top:22px; background:var(--card-background-color,#fff); }
+        .message { margin:10px 0 16px; padding:12px 16px; border-radius:9px; background:var(--secondary-background-color,#f3f4f7); }
+        .message.error { color:var(--error-color,#db4437); }
+        .message.success { color:var(--success-color,#2e7d32); }
+        .visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+        @media(max-width:650px) {
+          .page { padding:20px 14px 40px; }
+          .distribution-card,.charger-card { align-items:flex-start; padding:13px; gap:10px; }
+          .distribution-info { flex-direction:column; align-items:flex-start; gap:5px; }
+          .distribution-info span { text-align:left; }
+          .equipment-actions { gap:2px; }
+          .text-button { padding:7px 5px; }
+          .branch-content { margin-left:5px; padding-left:11px; }
+          .dialog { padding:20px; }
+        }
+      </style>
+      <main class="page">
+        <header><h1>${this._text("title")}</h1></header>
+        <section class="intro"><p>${this._text("intro")}</p></section>
+        <aside class="warning"><p>${this._text("warning")} <a href="https://github.com/Pasi81/HA-Dynamic-Load-Management/blob/main/docs/SAFETY.md" target="_blank" rel="noopener">${this._text("helpLink")}</a></p></aside>
+        ${this._error ? `<div class="message error" role="alert">${this._escape(this._error)} <button class="text-button" data-action="retry">${this._text("retry")}</button></div>` : ""}
+        ${this._notice ? `<div class="message success" role="status">${this._escape(this._notice)}</div>` : ""}
+        <section class="settings-card">
+          <strong>${this._text("settings")}</strong>
+          <button class="text-button" data-action="edit-settings">${this._text("edit")}</button>
+        </section>
+        <div class="top-actions">
+          <button class="primary-button" data-action="add-root"><span aria-hidden="true">＋</span> ${this._text("mainDistribution")}</button>
+        </div>
+        <section class="tree" aria-label="${this._text("title")}">${tree}</section>
+        ${this._saving ? `<div class="message" role="status">${this._text("saving")}</div>` : ""}
+        ${modal}
+      </main>`;
+    this.shadowRoot.onclick = (event) => this._onClick(event);
+    this.shadowRoot.onsubmit = (event) => this._onSubmit(event);
+    this.shadowRoot.onchange = (event) => {
+      const form = event.target.closest('form[data-form="charger"]');
+      if (form && (event.target.name.startsWith("phase_") || event.target.name === "mode")) {
+        const values = Object.fromEntries(new FormData(form).entries());
+        for (const phase of ["l1", "l2", "l3"]) {
+          values[`phase_${phase}`] = form.elements.namedItem(`phase_${phase}`).checked ? "yes" : "no";
+        }
+        this._chargerDraft = { ...this._chargerDraft, ...values };
+        this._render();
+      }
+    };
+  }
+
+  _onClick(event) {
+    const button = event.target.closest("[data-action]");
+    if (!button || button.disabled) return;
+    const { action, id } = button.dataset;
+    this._error = "";
+    this._notice = "";
+    if (action.startsWith("add-") || action.startsWith("edit-") || action === "close-dialog") {
+      this._chargerDraft = null;
+    }
+    if (action === "edit-settings") this._dialog = { kind: "settings" };
+    if (action === "add-root") this._dialog = { kind: "node" };
+    if (action === "add-child") this._dialog = { kind: "child", parent: id };
+    if (action === "edit-node") this._dialog = { kind: "node", id };
+    if (action === "add-charger") this._dialog = { kind: "charger", node: id };
+    if (action === "edit-charger") this._dialog = { kind: "edit-charger", id };
+    if (action === "close-dialog") this._dialog = null;
+    if (action === "retry") {
+      this._loaded = false;
+      this._load();
+      return;
+    }
+    if (action === "remove-node") this._removeNode(id);
+    if (action === "remove-charger") this._removeCharger(id);
+    this._render();
+  }
+
+  async _onSubmit(event) {
+    const form = event.target.closest("form[data-form]");
+    if (!form) return;
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    const values = Object.fromEntries(new FormData(form).entries());
+    try {
+      const next = structuredClone(this._config);
+      if (form.dataset.form === "settings") {
+        next.margin = Number(values.margin);
+        next.interval = Number(values.interval);
+        next.max_age = Number(values.max_age);
+        await this._persist(next, this._text("settingsSaved"));
+      } else if (form.dataset.form === "node") {
+        const current = this._dialog.id ? this._node(this._dialog.id) : null;
+        const node = {
+          id: current?.id || values.id.trim(),
+          parent: values.parent || null,
+          limits: {},
+          sensors: {},
+        };
+        for (const phase of ["l1", "l2", "l3"]) {
+          node.limits[phase] = Number(values[`limit_${phase}`]);
+          node.sensors[phase] = values[`sensor_${phase}`];
+        }
+        const duplicate = next.nodes.some((existing) => existing.id === node.id && existing.id !== current?.id);
+        if (duplicate) throw new Error(this._text("duplicateName"));
+        if (current) next.nodes[next.nodes.findIndex((item) => item.id === current.id)] = node;
+        else next.nodes.push(node);
+        await this._persist(next);
+      } else if (form.dataset.form === "charger") {
+        const current = this._dialog.id
+          ? next.chargers.find((charger) => charger.id === this._dialog.id)
+          : null;
+        const phases = ["l1", "l2", "l3"].filter((phase) => values[`phase_${phase}`] === "yes");
+        if (!phases.length) throw new Error(this._text("noPhase"));
+        const minAmp = Number(values.min_amp);
+        const maxAmp = Number(values.max_amp);
+        if (minAmp > maxAmp) throw new Error(this._text("invalidRange"));
+        const charger = {
+          id: current?.id || values.id.trim(),
+          node: values.node,
+          phases,
+          priority: Number(values.priority),
+          min_amp: minAmp,
+          max_amp: maxAmp,
+          sensors: Object.fromEntries(phases.map((phase) => [phase, values[`sensor_${phase}`]])),
+          mode: values.mode,
+          output: values.output,
+          enable: values.enable,
+        };
+        if (values.mode === "separate_limit") charger.requested_output = values.requested_output;
+        const duplicate = next.chargers.some((existing) => existing.id === charger.id && existing.id !== current?.id);
+        if (duplicate) throw new Error(this._text("duplicateName"));
+        if (current) next.chargers[next.chargers.findIndex((item) => item.id === current.id)] = charger;
+        else next.chargers.push(charger);
+        await this._persist(next);
+      }
+    } catch (error) {
+      this._error = error?.message || String(error);
+      this._saving = false;
+      this._render();
+    }
+  }
+
+  _removeNode(id) {
+    const dependent = this._children(id).length || this._chargers(id).length;
+    if (dependent) {
+      this._error = this._text("dependentNode");
+      return;
+    }
+    if (!window.confirm(this._text("deleteNodeConfirm"))) return;
+    const next = structuredClone(this._config);
+    next.nodes = next.nodes.filter((node) => node.id !== id);
+    this._persist(next);
+  }
+
+  _removeCharger(id) {
+    if (!window.confirm(this._text("deleteChargerConfirm"))) return;
+    const next = structuredClone(this._config);
+    next.chargers = next.chargers.filter((charger) => charger.id !== id);
+    this._persist(next);
+  }
+
+  async _persist(config, notice = this._text("saved")) {
+    this._saving = true;
+    this._error = "";
+    this._notice = "";
+    this._render();
+    try {
+      await this._hass.callWS({
+        type: "dynamic_load_management/save_setup",
+        entry_id: this._entryId,
+        config,
+      });
+      this._config = config;
+      this._dialog = null;
+      this._chargerDraft = null;
+      this._saving = false;
+      this._notice = notice;
+      this._render();
+    } catch (error) {
+      this._saving = false;
+      this._error = error?.message || String(error);
+      this._render();
+    }
+  }
+}
+
+if (!customElements.get("dynamic-load-management-panel")) {
+  customElements.define("dynamic-load-management-panel", DynamicLoadManagementPanel);
+}

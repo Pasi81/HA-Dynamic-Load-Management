@@ -1,5 +1,18 @@
 # Changelog
 
+# V0.0.8
+
+### Added
+
+- Custom Home Assistant sidebar panel for building and editing the complete distribution and charger topology in place.
+- Contextual add actions, entity pickers filtered by domain, and dynamic charger phase/output fields.
+- Allow saving distributions before chargers are configured.
+
+### Changed
+
+- New entries now open with an empty topology and defer controller startup until a distribution is configured.
+- Update setup documentation and translations for the graphical panel.
+
 ## V0.0.7
 
 ### Improved

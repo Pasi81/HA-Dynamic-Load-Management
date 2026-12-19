@@ -1,10 +1,12 @@
 {
   "domain": "dynamic_load_management",
   "name": "Dynamic Load Management",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "documentation": "https://github.com/Pasi81/HA-Dynamic-Load-Management",
   "issue_tracker": "https://github.com/Pasi81/HA-Dynamic-Load-Management/issues",
   "codeowners": [],
+  "dependencies": ["http", "websocket_api"],
+  "after_dependencies": ["panel_custom"],
   "config_flow": true,
   "iot_class": "local_polling"
 }

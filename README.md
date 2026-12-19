@@ -2,7 +2,7 @@
 
 # Dynamic Load Management
 
-Version: V0.0.7
+Version: V0.0.8
 
 Herstellerunabhängiger, phasengenauer und kaskadierbarer Lastmanagement-Prototyp für Home Assistant. Er verteilt externe Ladewünsche nach Priorität auf mehrere Ladestationen und berücksichtigt die Stromgrenzen jeder übergeordneten Verteilung.
 
@@ -16,8 +16,8 @@ Für HACS muss es zusätzlich zum Manifest eine passende GitHub-Version geben: O
 
 1. Für die manuelle Installation `custom_components/dynamic_load_management` in das Verzeichnis `custom_components` der Home-Assistant-Konfiguration kopieren. Für HACS das GitHub-Repository als benutzerdefiniertes Repository hinzufügen und die Integration herunterladen.
 2. Home Assistant neu starten und unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** „Dynamic Load Management“ auswählen.
-3. In der Einrichtungsübersicht werden Controller-Einstellungen, Stromverteilungen und Ladestationen Schritt für Schritt eingerichtet. Jeder Schritt erklärt seine Felder; Sensoren und Steuerelemente lassen sich über gefilterte Home-Assistant-Auswahllisten zuordnen.
-4. Vor Anschluss realer Aktoren zunächst mit simulierten Entitäten prüfen. Der Einrichtungsmanager kann später jederzeit über **Einstellungen → Geräte & Dienste → Dynamic Load Management → Konfigurieren** erneut geöffnet werden, um Einstellungen zu ändern oder Verteilungen und Ladestationen zu ergänzen.
+3. Nach dem Hinzufügen erscheint das Lastmanagement-Panel in der Seitenleiste. Dort wird die gesamte Anlagenstruktur als Baum dargestellt; über die Plus-Schaltflächen an einer Verteilung ergänzen Sie Unterverteilungen oder Ladestationen. Bearbeiten, Entfernen und allgemeine Einstellungen sind direkt an der jeweiligen Karte erreichbar.
+4. Vor Anschluss realer Aktoren zunächst mit simulierten Entitäten prüfen. Das Panel kann jederzeit erneut geöffnet werden, um Einstellungen zu ändern oder die Topologie zu ergänzen. Änderungen werden nach dem Speichern geprüft und die Integration neu geladen.
 
 Details zum Einrichtungsmanager und ein Referenzbeispiel stehen in [docs/CONFIGURATION.md](docs/CONFIGURATION.md). Jede Wallbox erhält eine virtuelle `number`-Entität für den Ladewunsch und einen Sensor für den berechneten Sollwert. Weitere Sensoren zeigen Controllerstatus und -gesundheit. Ladewünsche starten nach Neustart oder Neuladen bei 0 A und müssen durch die externe Anwendung erneut gesetzt werden.
 

@@ -15,8 +15,8 @@ def validate(config):
     if not isinstance(config, dict):
         raise ValueError("Invalid configuration")
     nodes, chargers = config.get("nodes"), config.get("chargers")
-    if not isinstance(nodes, list) or not nodes or not isinstance(chargers, list) or not chargers:
-        raise ValueError("Nodes and chargers must be nonempty lists")
+    if not isinstance(nodes, list) or not nodes or not isinstance(chargers, list):
+        raise ValueError("At least one node and a charger list are required")
     parents = {}
     for node in nodes:
         if not isinstance(node, dict):

@@ -9,7 +9,7 @@
 
 ## V0.1.x and later
 
-- Graphical topology configuration and diagnostics.
+- Validate the graphical topology panel against supported Home Assistant versions.
 - Configurable allocation strategies, hysteresis and ramping.
 - Automatic phase switching and hardware watchdog integration.
 - Broader hardware compatibility and real-world testing.

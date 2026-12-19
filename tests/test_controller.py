@@ -129,6 +129,12 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ValidationTests(unittest.TestCase):
+    def test_distribution_without_chargers_is_valid(self):
+        topology = config()
+        topology["chargers"] = []
+
+        self.assertEqual(controller_module.validate(topology), topology)
+
     def test_duplicate_outputs_and_invalid_priority_rejected(self):
         topology = config("separate_limit")
         topology["chargers"][0]["requested_output"] = "number.limit"

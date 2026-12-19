@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+# V0.0.8
+
+- Replace the step-based setup manager with an administrator-only custom panel that displays the complete distribution hierarchy and places add/edit/remove actions alongside each item.
+- Start new entries with an empty topology so users can build it directly in the panel; allow distributions without chargers and keep the pure allocation engine independent of Home Assistant.
+
 ## V0.0.7
 
 - Prefer descriptive setup step titles, field labels and explanations over abbreviations so users can understand configuration choices without prior knowledge of the internal model.
