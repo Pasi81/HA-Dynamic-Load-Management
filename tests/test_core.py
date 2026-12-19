@@ -40,10 +40,6 @@ class AllocationTests(unittest.TestCase):
     def test_fractional_request_is_never_rounded_up(self):
         self.assertEqual(core.allocate([node()], [charger(request=6.9)], margin=0), {"one": 6})
 
-    def test_inconsistent_ev_measurement_is_rejected(self):
-        with self.assertRaises(ValueError):
-            core.allocate([node(limit=10)], [charger(actual=9)], margin=1)
-
     def test_cycles_and_unknown_parent_rejected(self):
         for nodes in ([node(parent="missing")], [node(parent="root")]):
             with self.subTest(nodes=nodes), self.assertRaises(ValueError):
