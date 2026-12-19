@@ -34,7 +34,6 @@ class DynamicLoadManagementPanel extends HTMLElement {
     const german = {
       title: "Lastmanagement",
       intro: "Hier sehen Sie alle Stromverteilungen und Ladestationen. Mit den Plus-Schaltflächen ergänzen Sie Ihre Anlage direkt an der passenden Stelle.",
-      warning: "Experimentell: nicht als alleinigen Überlastschutz verwenden. Eine unabhängige elektrische Schutzeinrichtung ist erforderlich.",
       settings: "Allgemeine Einstellungen",
       reserve: "Freizuhaltende Stromreserve (Ampere)",
       interval: "Prüfintervall (Sekunden)",
@@ -83,13 +82,11 @@ class DynamicLoadManagementPanel extends HTMLElement {
       invalidRange: "Der Mindestladestrom darf den maximalen Ladestrom nicht überschreiten.",
       settingsSaved: "Einstellungen gespeichert.",
       close: "Schließen",
-      helpLink: "Sicherheitshinweise und Dokumentation",
       loadError: "Die Einrichtung konnte nicht geladen werden.",
     };
     const english = {
       title: "Load management",
       intro: "All electrical distributions and charging stations are shown here. Use the plus buttons to add equipment where it belongs.",
-      warning: "Experimental: do not use as the only overload protection. Independent electrical protection is required.",
       settings: "General settings",
       reserve: "Current reserve to keep unused (amperes)",
       interval: "Check interval (seconds)",
@@ -137,7 +134,6 @@ class DynamicLoadManagementPanel extends HTMLElement {
       invalidRange: "The minimum charging current cannot be greater than the maximum.",
       settingsSaved: "Settings saved.",
       close: "Close",
-      helpLink: "Safety information and documentation",
       loadError: "The setup could not be loaded.",
     };
     const translations = this._isGerman() ? german : english;
@@ -404,11 +400,9 @@ class DynamicLoadManagementPanel extends HTMLElement {
         h2 { margin:0 0 18px; font-size:22px; }
         h3 { margin:12px 0 8px; font-size:15px; }
         p { line-height:1.55; }
-        .intro,.warning,.distribution-card,.charger-card,.empty-state,.settings-card { border-radius:14px; }
+        .intro,.distribution-card,.charger-card,.empty-state,.settings-card { border-radius:14px; }
         .intro { padding:18px 22px; background:var(--card-background-color,#fff); border:1px solid var(--divider-color,#e4e6eb); margin-bottom:16px; }
         .intro p { margin:0; max-width:76ch; }
-        .warning { background:var(--warning-color,#ff9800); color:var(--text-primary-color,#fff); padding:12px 16px; margin-bottom:24px; }
-        .warning p { margin:0; }
         .top-actions { display:flex; justify-content:flex-end; margin-bottom:14px; }
         .tree { display:flex; flex-direction:column; gap:12px; }
         .tree-branch { min-width:0; }
@@ -468,7 +462,6 @@ class DynamicLoadManagementPanel extends HTMLElement {
       <main class="page">
         <header><h1>${this._text("title")}</h1></header>
         <section class="intro"><p>${this._text("intro")}</p></section>
-        <aside class="warning"><p>${this._text("warning")} <a href="https://github.com/Pasi81/HA-Dynamic-Load-Management/blob/main/docs/SAFETY.md" target="_blank" rel="noopener">${this._text("helpLink")}</a></p></aside>
         ${this._error ? `<div class="message error" role="alert">${this._escape(this._error)} <button class="text-button" data-action="retry">${this._text("retry")}</button></div>` : ""}
         ${this._notice ? `<div class="message success" role="status">${this._escape(this._notice)}</div>` : ""}
         <section class="settings-card">

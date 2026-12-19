@@ -1,5 +1,11 @@
 # Changelog
 
+# V0.0.10
+
+### Changed
+
+- Remove the persistent safety warning from the setup panel; retain the full safety guidance in the documentation.
+
 # V0.0.9
 
 ### Fixed
