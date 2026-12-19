@@ -2,6 +2,9 @@ class DynamicLoadManagementPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    this.shadowRoot.addEventListener("click", (event) => this._onClick(event));
+    this.shadowRoot.addEventListener("submit", (event) => this._onSubmit(event));
+    this.shadowRoot.addEventListener("change", (event) => this._onChange(event));
     this._config = null;
     this._entryId = null;
     this._dialog = null;
@@ -475,19 +478,18 @@ class DynamicLoadManagementPanel extends HTMLElement {
         ${this._saving ? `<div class="message" role="status">${this._text("saving")}</div>` : ""}
         ${modal}
       </main>`;
-    this.shadowRoot.onclick = (event) => this._onClick(event);
-    this.shadowRoot.onsubmit = (event) => this._onSubmit(event);
-    this.shadowRoot.onchange = (event) => {
-      const form = event.target.closest('form[data-form="charger"]');
-      if (form && (event.target.name.startsWith("phase_") || event.target.name === "mode")) {
-        const values = Object.fromEntries(new FormData(form).entries());
-        for (const phase of ["l1", "l2", "l3"]) {
-          values[`phase_${phase}`] = form.elements.namedItem(`phase_${phase}`).checked ? "yes" : "no";
-        }
-        this._chargerDraft = { ...this._chargerDraft, ...values };
-        this._render();
+  }
+
+  _onChange(event) {
+    const form = event.target.closest('form[data-form="charger"]');
+    if (form && (event.target.name.startsWith("phase_") || event.target.name === "mode")) {
+      const values = Object.fromEntries(new FormData(form).entries());
+      for (const phase of ["l1", "l2", "l3"]) {
+        values[`phase_${phase}`] = form.elements.namedItem(`phase_${phase}`).checked ? "yes" : "no";
       }
-    };
+      this._chargerDraft = { ...this._chargerDraft, ...values };
+      this._render();
+    }
   }
 
   _onClick(event) {

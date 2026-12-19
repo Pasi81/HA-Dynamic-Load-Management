@@ -1,5 +1,12 @@
 # Changelog
 
+# V0.0.11
+
+### Fixed
+
+- Fix panel buttons and dynamic form controls by registering event listeners on the shadow root.
+- Add a regression test for delegated shadow-root events.
+
 # V0.0.10
 
 ### Changed

@@ -97,6 +97,19 @@ class PanelRegistrationTests(unittest.TestCase):
         self.assertIsNotNone(defined)
         self.assertEqual(registered.group(1), defined.group(1))
 
+    def test_panel_uses_shadow_root_event_listeners(self):
+        javascript_source = (
+            ROOT / "static" / "panel.js"
+        ).read_text(encoding="utf-8")
+
+        for event in ("click", "submit", "change"):
+            with self.subTest(event=event):
+                self.assertIn(
+                    f'this.shadowRoot.addEventListener("{event}"',
+                    javascript_source,
+                )
+        self.assertNotIn("this.shadowRoot.onclick", javascript_source)
+
 
 if __name__ == "__main__":
     unittest.main()

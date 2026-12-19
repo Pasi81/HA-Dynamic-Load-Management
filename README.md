@@ -2,7 +2,7 @@
 
 # Dynamic Load Management
 
-Version: V0.0.10
+Version: V0.0.11
 
 Herstellerunabhängiger, phasengenauer und kaskadierbarer Lastmanagement-Prototyp für Home Assistant. Er verteilt externe Ladewünsche nach Priorität auf mehrere Ladestationen und berücksichtigt die Stromgrenzen jeder übergeordneten Verteilung.
 
