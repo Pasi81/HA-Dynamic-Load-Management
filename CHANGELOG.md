@@ -1,5 +1,11 @@
 # Changelog
 
+# V0.1.3
+
+### Added
+
+- Show each wallbox's calculated maximum allowed current in the live overview, using the controller's existing allowed-current sensor.
+
 # V0.1.2
 
 ### Changed

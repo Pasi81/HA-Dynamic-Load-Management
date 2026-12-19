@@ -44,6 +44,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       measurementUnavailable: "Nicht verfügbar",
       measurementStale: "Messwert veraltet",
       measurementInvalid: "Ungültiger Messwert",
+      calculatedMaxCurrent: "Berechneter Maximalstrom",
       intro: "Hier sehen Sie alle Stromverteilungen und Ladestationen. Mit den Plus-Schaltflächen ergänzen Sie Ihre Anlage direkt an der passenden Stelle.",
       settings: "Allgemeine Einstellungen",
       reserve: "Freizuhaltende Stromreserve (Ampere)",
@@ -105,6 +106,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       measurementUnavailable: "Unavailable",
       measurementStale: "Stale reading",
       measurementInvalid: "Invalid reading",
+      calculatedMaxCurrent: "Calculated maximum current",
       intro: "All electrical distributions and charging stations are shown here. Use the plus buttons to add equipment where it belongs.",
       settings: "General settings",
       reserve: "Current reserve to keep unused (amperes)",
@@ -254,6 +256,23 @@ class DynamicLoadManagementPanel extends HTMLElement {
     return { value, error: null };
   }
 
+  _calculatedMaxCurrent(charger) {
+    const state = Object.values(this._hass?.states || {}).find((candidate) =>
+      candidate.attributes?.dlm_charger_id === charger.id
+      && candidate.attributes?.dlm_measurement === "calculated_max_current");
+    if (!state || ["unknown", "unavailable", "none", ""].includes(state.state)) {
+      return { value: null, error: "measurementUnavailable", entityId: state?.entity_id };
+    }
+    if (state.attributes?.unit_of_measurement !== "A") {
+      return { value: null, error: "measurementInvalid", entityId: state.entity_id };
+    }
+    const value = Number(state.state);
+    if (!Number.isFinite(value) || value < 0) {
+      return { value: null, error: "measurementInvalid", entityId: state.entity_id };
+    }
+    return { value, error: null, entityId: state.entity_id };
+  }
+
   _formatCurrent(value) {
     return new Intl.NumberFormat(this._hass?.language || "de-DE", {
       minimumFractionDigits: 1,
@@ -262,6 +281,10 @@ class DynamicLoadManagementPanel extends HTMLElement {
   }
 
   _renderOverviewCharger(charger) {
+    const allowed = this._calculatedMaxCurrent(charger);
+    const allowedValue = allowed.error
+      ? this._text(allowed.error)
+      : `${this._formatCurrent(allowed.value)} ${this._text("amps")}`;
     const readings = charger.phases.map((phase) => {
       const reading = this._currentReading(charger.sensors[phase]);
       const value = reading.error
@@ -273,7 +296,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
       <div class="overview-charger">
         <span class="charger-arrow" aria-hidden="true">↳</span>
         <strong>${this._escape(this._displayLabel(charger))}</strong>
-        <div class="charger-readings">${readings}</div>
+        <div class="charger-details">
+          <div class="charger-readings">${readings}</div>
+          <div class="allowed-current ${allowed.error ? "measurement-error" : ""}" title="${this._escape(allowed.entityId || "")}">
+            ${this._escape(this._text("calculatedMaxCurrent"))}: ${this._escape(allowedValue)}
+          </div>
+        </div>
       </div>`;
   }
 
@@ -598,10 +626,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
         .measurement-error { color:var(--error-color,#db4437); font-size:13px; }
         .overview-children { display:flex; flex-direction:column; gap:14px; }
         .overview-node > .overview-children { margin-top:22px; }
-        .overview-charger { display:grid; grid-template-columns:24px minmax(100px,1fr) auto; align-items:center; gap:8px; color:var(--secondary-text-color,#778096); }
+        .overview-charger { display:grid; grid-template-columns:24px minmax(100px,1fr) minmax(220px,auto); align-items:center; gap:8px; color:var(--secondary-text-color,#778096); }
         .charger-arrow { font-size:20px; line-height:1; }
         .overview-charger strong { color:var(--primary-text-color); font-size:17px; }
+        .charger-details { display:flex; flex-direction:column; align-items:flex-end; gap:4px; min-width:0; }
         .charger-readings { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 12px; font-variant-numeric:tabular-nums; }
+        .allowed-current { color:var(--primary-text-color); font-size:14px; font-weight:600; text-align:right; }
         .overlay { position:fixed; z-index:1000; inset:0; display:grid; place-items:center; padding:20px; background:rgba(0,0,0,.42); }
         .dialog { width:min(650px,100%); max-height:90vh; overflow:auto; padding:26px; border-radius:16px; background:var(--card-background-color,#fff); box-shadow:0 18px 60px rgba(0,0,0,.25); }
         .field { display:flex; flex-direction:column; gap:7px; margin:14px 0; font-weight:500; }
@@ -629,7 +659,9 @@ class DynamicLoadManagementPanel extends HTMLElement {
           .phase-value { font-size:13px; }
           .overview-node.nested { margin-left:3px; padding-left:13px; }
           .overview-charger { grid-template-columns:18px minmax(70px,1fr); gap:6px; }
-          .charger-readings { grid-column:2; justify-content:flex-start; font-size:13px; }
+          .charger-details { grid-column:2; align-items:flex-start; }
+          .charger-readings { justify-content:flex-start; font-size:13px; }
+          .allowed-current { text-align:left; }
           .distribution-card,.charger-card { align-items:flex-start; padding:13px; gap:10px; }
           .distribution-info { flex-direction:column; align-items:flex-start; gap:5px; }
           .distribution-info span { text-align:left; }

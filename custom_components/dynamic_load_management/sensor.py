@@ -29,6 +29,13 @@ class AllowedCurrent(SensorEntity):
     def native_value(self):
         return self.controller.allowed[self.charger_id]
 
+    @property
+    def extra_state_attributes(self):
+        return {
+            "dlm_charger_id": self.charger_id,
+            "dlm_measurement": "calculated_max_current",
+        }
+
 
 class StatusSensor(SensorEntity):
     _attr_has_entity_name = False

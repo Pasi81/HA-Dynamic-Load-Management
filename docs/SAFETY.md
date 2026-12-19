@@ -9,7 +9,7 @@ Bekannte Grenzen:
 - Beim Umverteilen werden Ausschaltbefehle gesendet, aber nicht auf physische Stromabsenkung gewartet. Verzögerte oder fehlgeschlagene Schaltvorgänge können zur Überlastung führen.
 - Messwerte verschiedener Sensoren sind nicht synchron. Fehlerhafte Phasenzuordnung, Messwerte, Einheiten oder Topologie können zu falschen Ergebnissen führen.
 - Verteilungssensoren dürfen negative Nettoströme für Einspeisung liefern; Vorzeichenrichtung und Polarität müssen geprüft werden. Falsch herum angeschlossene oder konfigurierte Messsensoren können die berechnete Reserve verfälschen.
-- Die Panel-Übersicht zeigt Sensorwerte nur zu Informationszwecken. Sie bestätigt weder die physische Stromaufnahme noch die Wirksamkeit eines Aktorbefehls und ersetzt keine Schutzfunktion.
+- Die Panel-Übersicht zeigt Sensorwerte und den berechneten zulässigen Ladestrom nur zu Informationszwecken. Der Sollwert bestätigt weder die physische Stromaufnahme noch die Wirksamkeit eines Aktorbefehls und ersetzt keine Schutzfunktion.
 - Bei Home-Assistant-, Netzwerk-, Sensor- oder Aktorausfall sind Abschaltbefehle nicht garantiert. Fehlerhafte Abschaltversuche werden protokolliert; der Sollwert wird dann als unbekannt angezeigt.
 - Keine validierte Ladepausenzeit, kein kontrolliertes Hochfahren und keine umfassenden Integrations- oder Hardwaretests.
 

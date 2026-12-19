@@ -130,6 +130,18 @@ class PanelRegistrationTests(unittest.TestCase):
             javascript_source,
         )
 
+    def test_overview_shows_calculated_maximum_current_per_charger(self):
+        javascript_source = (
+            ROOT / "static" / "panel.js"
+        ).read_text(encoding="utf-8")
+        sensor_source = (ROOT / "sensor.py").read_text(encoding="utf-8")
+
+        self.assertIn('"dlm_charger_id": self.charger_id', sensor_source)
+        self.assertIn('"dlm_measurement": "calculated_max_current"', sensor_source)
+        self.assertIn("_calculatedMaxCurrent(charger)", javascript_source)
+        self.assertIn('calculatedMaxCurrent: "Berechneter Maximalstrom"', javascript_source)
+        self.assertIn("this._escape(allowedValue)", javascript_source)
+
 
 if __name__ == "__main__":
     unittest.main()

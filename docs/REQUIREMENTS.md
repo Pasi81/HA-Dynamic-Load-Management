@@ -8,6 +8,7 @@
 - Support direct limited forwarding and separate request/limit outputs.
 - Display the complete topology in a custom Home Assistant panel and allow reopening it at any time to edit or extend the topology in place.
 - Show live per-phase current measurements against configured limits in the panel, and clearly identify unavailable, invalid, or stale readings.
+- Show the controller-calculated maximum allowed current for each charger, clearly separate from measured charger current.
 - Do not estimate electrical power from current readings when no power measurement is configured.
 - Allow users to edit distribution and charger display names without changing stable internal IDs or Home Assistant entity IDs.
 - Allow entity IDs in setup fields to be typed or pasted, with autocomplete suggestions filtered by entity domain.
