@@ -49,12 +49,14 @@ class DynamicLoadManagementPanel extends HTMLElement {
       save: "Änderungen speichern",
       cancel: "Abbrechen",
       add: "Hinzufügen",
-      nodeName: "Name der Stromverteilung",
+      nodeName: "Technischer Schlüssel der Stromverteilung",
+      displayName: "Anzeigename",
+      displayNameHelp: "Der Anzeigename kann später geändert werden. Der technische Schlüssel und die Home-Assistant-Entitäten bleiben unverändert.",
       parent: "Übergeordnete Stromverteilung",
       noParent: "Keine – dies ist eine Hauptverteilung",
       limit: "Stromgrenze Außenleiter",
       sensor: "Strommesssensor Außenleiter",
-      chargerName: "Name der Ladestation",
+      chargerName: "Technischer Schlüssel der Ladestation",
       connectedNode: "Versorgende Stromverteilung",
       phases: "Verwendete Außenleiter",
       priority: "Bedienreihenfolge (kleinere Zahl zuerst)",
@@ -102,12 +104,14 @@ class DynamicLoadManagementPanel extends HTMLElement {
       save: "Save changes",
       cancel: "Cancel",
       add: "Add",
-      nodeName: "Electrical distribution name",
+      nodeName: "Technical distribution key",
+      displayName: "Display name",
+      displayNameHelp: "You can change this label later. The technical key and Home Assistant entities will keep their IDs.",
       parent: "Upstream electrical distribution",
       noParent: "None — this is a main distribution",
       limit: "Phase current limit",
       sensor: "Phase current measurement sensor",
-      chargerName: "Charging station name",
+      chargerName: "Technical charging station key",
       connectedNode: "Supplying electrical distribution",
       phases: "Phases in use",
       priority: "Service order (lower number first)",
@@ -189,6 +193,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
     return this._config.chargers.filter((charger) => charger.node === nodeId);
   }
 
+  _displayLabel(item) {
+    return typeof item.display_name === "string" && item.display_name.trim()
+      ? item.display_name.trim()
+      : item.id;
+  }
+
   _descendants(nodeId) {
     const found = new Set([nodeId]);
     let updated = true;
@@ -216,12 +226,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
       <article class="charger-card">
         <div class="charger-symbol" aria-hidden="true">ϟ</div>
         <div class="equipment-info">
-          <strong>${this._escape(charger.id)}</strong>
+          <strong>${this._escape(this._displayLabel(charger))}</strong>
           <span>${this._text("phases")}: ${this._escape(phases)} · ${this._escape(charger.min_amp)}–${this._escape(charger.max_amp)} ${this._text("amps")}</span>
         </div>
         <div class="equipment-actions">
           <button class="text-button" data-action="edit-charger" data-id="${this._escape(charger.id)}">${this._text("edit")}</button>
-          <button class="icon-button danger" aria-label="${this._text("remove")} ${this._escape(charger.id)}" data-action="remove-charger" data-id="${this._escape(charger.id)}">×</button>
+          <button class="icon-button danger" aria-label="${this._text("remove")} ${this._escape(this._displayLabel(charger))}" data-action="remove-charger" data-id="${this._escape(charger.id)}">×</button>
         </div>
       </article>`;
   }
@@ -234,7 +244,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       <section class="tree-branch" style="--depth:${depth}">
         <article class="distribution-card">
           <div class="distribution-info">
-            <strong>${this._escape(node.id)}</strong>
+            <strong>${this._escape(this._displayLabel(node))}</strong>
             <span>${this._phaseSummary(node.limits)}</span>
           </div>
           <div class="equipment-actions">
@@ -299,7 +309,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
     const excluded = current ? this._descendants(current.id) : new Set();
     const parents = this._config.nodes
       .filter((node) => !excluded.has(node.id))
-      .map((node) => `<option value="${this._escape(node.id)}" ${node.id === parentId ? "selected" : ""}>${this._escape(node.id)}</option>`)
+      .map((node) => `<option value="${this._escape(node.id)}" ${node.id === parentId ? "selected" : ""}>${this._escape(this._displayLabel(node))}</option>`)
       .join("");
     const parentChoices = `<option value="" ${parentId ? "" : "selected"}>${this._text("noParent")}</option>${parents}`;
     const fields = ["l1", "l2", "l3"].map((phase) => `
@@ -313,6 +323,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
         <form class="dialog" data-form="node">
           <h2>${current ? this._text("edit") : this._text(parentId ? "childDistribution" : "mainDistribution")}</h2>
           <label class="field">${this._text("nodeName")}<input name="id" value="${this._escape(current?.id || "")}" ${current ? "readonly" : ""} required></label>
+          <label class="field">${this._text("displayName")}<input name="display_name" value="${this._escape(this._displayLabel(current || { id: "" }))}"></label>
+          <p class="help">${this._text("displayNameHelp")}</p>
           <label class="field">${this._text("parent")}<select name="parent">${parentChoices}</select></label>
           ${fields}
           <p class="help">${this._text("emptySensors")}</p>
@@ -328,7 +340,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       : null;
     const selectedNode = current?.node ?? this._dialog.node;
     const nodes = this._config.nodes.map((node) =>
-      `<option value="${this._escape(node.id)}" ${(this._chargerDraft?.node || selectedNode) === node.id ? "selected" : ""}>${this._escape(node.id)}</option>`
+      `<option value="${this._escape(node.id)}" ${(this._chargerDraft?.node || selectedNode) === node.id ? "selected" : ""}>${this._escape(this._displayLabel(node))}</option>`
     ).join("");
     const formValues = this._chargerDraft || {};
     const phases = ["l1", "l2", "l3"].map((phase) => `
@@ -355,6 +367,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
         <form class="dialog" data-form="charger">
           <h2>${current ? this._text("edit") : this._text("charger")}</h2>
           <label class="field">${this._text("chargerName")}<input name="id" value="${this._escape(formValues.id || current?.id || "")}" ${current ? "readonly" : ""} required></label>
+          <label class="field">${this._text("displayName")}<input name="display_name" value="${this._escape(formValues.display_name !== undefined ? formValues.display_name : this._displayLabel(current || { id: "" }))}"></label>
+          <p class="help">${this._text("displayNameHelp")}</p>
           <label class="field">${this._text("connectedNode")}<select name="node" required>${nodes}</select></label>
           <fieldset class="phase-choice"><legend>${this._text("phases")}</legend>${phases}</fieldset>
           <div class="phase-sensors">${sensorFields || `<p class="help">${this._text("noPhase")}</p>`}</div>
@@ -535,6 +549,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
         const current = this._dialog.id ? this._node(this._dialog.id) : null;
         const node = {
           id: current?.id || values.id.trim(),
+          display_name: values.display_name.trim(),
           parent: values.parent || null,
           limits: {},
           sensors: {},
@@ -559,6 +574,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
         if (minAmp > maxAmp) throw new Error(this._text("invalidRange"));
         const charger = {
           id: current?.id || values.id.trim(),
+          display_name: values.display_name.trim(),
           node: values.node,
           phases,
           priority: Number(values.priority),

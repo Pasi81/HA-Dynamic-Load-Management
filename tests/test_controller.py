@@ -129,6 +129,18 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ValidationTests(unittest.TestCase):
+    def test_display_names_are_optional_strings(self):
+        topology = config()
+        self.assertEqual(controller_module.validate(topology), topology)
+
+        topology["nodes"][0]["display_name"] = "House"
+        topology["chargers"][0]["display_name"] = "Car"
+        self.assertEqual(controller_module.validate(topology), topology)
+
+        topology["chargers"][0]["display_name"] = 42
+        with self.assertRaises(ValueError):
+            controller_module.validate(topology)
+
     def test_distribution_without_chargers_is_valid(self):
         topology = config()
         topology["chargers"] = []

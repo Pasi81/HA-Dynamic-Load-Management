@@ -24,6 +24,8 @@ def validate(config):
         node_id = node["id"]
         if not isinstance(node_id, str) or not node_id or node_id in parents:
             raise ValueError("Invalid node ID")
+        if "display_name" in node and not isinstance(node["display_name"], str):
+            raise ValueError("Invalid node display name")
         parent = node.get("parent")
         if parent is not None and (not isinstance(parent, str) or not parent):
             raise ValueError("Invalid parent")
@@ -50,6 +52,8 @@ def validate(config):
         charger_id = charger["id"]
         if not isinstance(charger_id, str) or not charger_id or charger_id in charger_ids or charger["node"] not in parents:
             raise ValueError("Invalid charger")
+        if "display_name" in charger and not isinstance(charger["display_name"], str):
+            raise ValueError("Invalid charger display name")
         charger_ids.add(charger_id)
         phases = charger["phases"]
         if not isinstance(phases, list) or not phases or any(not isinstance(phase, str) for phase in phases):

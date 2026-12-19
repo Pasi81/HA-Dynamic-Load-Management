@@ -1,5 +1,11 @@
 # Changelog
 
+# V0.0.12
+
+### Added
+
+- Add editable display names for electrical distributions and charging stations while keeping their technical IDs stable.
+
 # V0.0.11
 
 ### Fixed

@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+# V0.0.12
+
+- Store editable display names separately from internal topology IDs, so users can rename visible items without changing parent references or charger entity IDs.
+
 # V0.0.9
 
 - Keep the custom panel's Home Assistant webcomponent name identical to the JavaScript custom-element name so the frontend can mount the panel.

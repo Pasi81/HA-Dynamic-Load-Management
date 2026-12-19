@@ -9,6 +9,7 @@ class DlmFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Create the single controller entry."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     @staticmethod
     def async_get_options_flow(config_entry):

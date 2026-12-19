@@ -6,5 +6,6 @@
 - Interface through manufacturer-independent Home Assistant sensors, numbers and switches.
 - Support direct limited forwarding and separate request/limit outputs.
 - Display the complete topology in a custom Home Assistant panel and allow reopening it at any time to edit or extend the topology in place.
+- Allow users to edit distribution and charger display names without changing stable internal IDs or Home Assistant entity IDs.
 - Reject invalid or unavailable measurements and attempt to stop chargers on errors.
 - Explicitly document safety limitations and do not replace independent electrical protection.

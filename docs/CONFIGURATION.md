@@ -2,7 +2,7 @@
 
 Die Einrichtung erfolgt im eigenen Lastmanagement-Panel; JSON muss nicht eingegeben werden. Nach dem Hinzufügen der Integration erscheint das Panel in der Seitenleiste. Es zeigt die Stromverteilungen als Anlagenbaum und die zugehörigen Ladestationen direkt unter ihrer versorgenden Verteilung. Über die Plus-Schaltflächen an einer Verteilung lassen sich Unterverteilungen und Ladestationen genau dort ergänzen. Bearbeiten und Entfernen befinden sich an den jeweiligen Karten. Die allgemeinen Einstellungen sind separat am oberen Rand erreichbar. Das Panel kann jederzeit erneut geöffnet werden. Änderungen werden einzeln gespeichert, serverseitig validiert und anschließend durch Neuladen der Integration übernommen.
 
-Die Grundeinstellungen umfassen freizuhaltende Stromreserve, Prüfintervall und maximales Messwertalter. Eine Stromverteilung enthält einen eindeutigen internen Namen, eine optionale übergeordnete Stromverteilung, Stromgrenzen für die Außenleiter L1–L3 und je einen Strommesssensor. Ladestationen werden direkt unter ihrer Stromverteilung angezeigt. Beim Bearbeiten werden verwendete Außenleiter, Bedienreihenfolge, Mindest- und Maximalstrom sowie die Art der Stromvorgabe festgelegt. Die Messsensoren werden passend zu den aktivierten Außenleitern eingeblendet. Sensoren und Steuerelemente lassen sich aus nach Entitätstyp gefilterten Home-Assistant-Auswahllisten auswählen. Interne Namen bleiben nach dem Erstellen unverändert, damit die zugehörigen Entitäts-IDs stabil bleiben.
+Die Grundeinstellungen umfassen freizuhaltende Stromreserve, Prüfintervall und maximales Messwertalter. Eine Stromverteilung enthält einen eindeutigen technischen Schlüssel, eine optionale übergeordnete Stromverteilung, Stromgrenzen für die Außenleiter L1–L3 und je einen Strommesssensor. Ladestationen werden direkt unter ihrer Stromverteilung angezeigt. Beim Bearbeiten können Sie den Anzeigenamen ändern; der technische Schlüssel bleibt unverändert. So bleiben Verweise in der Topologie und Home-Assistant-Entitäts-IDs stabil. Bei Ladestationen legen Sie außerdem verwendete Außenleiter, Bedienreihenfolge, Mindest- und Maximalstrom sowie die Art der Stromvorgabe fest. Die Messsensoren werden passend zu den aktivierten Außenleitern eingeblendet. Sensoren und Steuerelemente lassen sich aus nach Entitätstyp gefilterten Home-Assistant-Auswahllisten auswählen.
 
 Ein neuer Eintrag beginnt mit einer leeren Topologie. Mindestens eine Stromverteilung muss gespeichert werden, bevor der Controller startet; Ladestationen können später ergänzt werden. Eine Verteilung ohne Ladestation ist zulässig.
 
@@ -16,6 +16,7 @@ Die folgende Topologie zeigt das gespeicherte Datenmodell als Referenz. Sie muss
   "nodes": [
     {
       "id": "haus",
+      "display_name": "Haus",
       "parent": null,
       "limits": {"l1": 35, "l2": 35, "l3": 35},
       "sensors": {"l1": "sensor.haus_l1", "l2": "sensor.haus_l2", "l3": "sensor.haus_l3"}
@@ -24,6 +25,7 @@ Die folgende Topologie zeigt das gespeicherte Datenmodell als Referenz. Sie muss
   "chargers": [
     {
       "id": "wb1",
+      "display_name": "Wallbox 1",
       "node": "haus",
       "phases": ["l1", "l2", "l3"],
       "priority": 1,
@@ -39,6 +41,8 @@ Die folgende Topologie zeigt das gespeicherte Datenmodell als Referenz. Sie muss
 ```
 
 `limits`, `min_amp`, `max_amp` und `margin` sind Ampere; `interval` und `max_age` Sekunden. `parent` verweist auf eine andere Verteilung oder ist `null`. Einphasige Wallboxen erhalten z. B. `["l1"]` und nur einen passenden Stromsensor. Niedrigere ganzzahlige `priority`-Werte werden zuerst bedient, bei Gleichstand entscheidet die ID. Die Zuteilung erfolgt in ganzen Ampere, höchstens bis zum Wunsch und `max_amp`; unter `min_amp` wird pausiert.
+
+`display_name` ist optional und wird im Anlagenbaum angezeigt. Fehlt der Anzeigename oder ist er leer, wird `id` angezeigt. `id` bleibt der technische Schlüssel und darf nach dem Erstellen nicht geändert werden; bei Ladestationen ist er Teil der eindeutigen Home-Assistant-Entitäts-IDs.
 
 Alle Sensoren müssen nichtnegative, endliche Werte mit Einheit `A` liefern. Knotenmessungen müssen die angeschlossenen Wallboxen einschließen; Wallboxsensoren müssen dieselben physikalischen Phasen wie die Knoten abbilden. Die Werte werden nicht gleichzeitig erfasst. Veraltete, fehlende oder ungültige Messwerte führen zu Abschaltversuchen. `max_age` prüft `last_updated` von Home Assistant: Manche Sensoren aktualisieren diesen Zeitstempel bei unverändertem Zustand nicht regelmäßig und werden deshalb als veraltet behandelt. Die Aktualisierungsintervalle und Zeitstempel aller Sensoren müssen vorab geprüft werden.
 
