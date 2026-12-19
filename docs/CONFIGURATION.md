@@ -1,6 +1,10 @@
 # Konfiguration
 
-Die JSON-Maske enthält ein Beispiel mit Haus, Garage und drei Wallboxen. Alle IDs und Werte müssen an die Anlage angepasst werden. Eine weitere Integrationseinrichtung ist nicht möglich; die Topologie wird über die Integrationsoptionen geändert.
+Die Einrichtung erfolgt im mehrstufigen Home-Assistant-Einrichtungsmanager; JSON muss nicht eingegeben werden. Bereits gespeicherte Topologien werden zum Bearbeiten übernommen. Im Hauptmenü können Controller-Einstellungen, Verteilungen und Ladestationen unabhängig voneinander hinzugefügt oder bearbeitet und anschließend gemeinsam gespeichert werden. Über **Konfigurieren** in den Integrationseinstellungen kann der Manager jederzeit wieder geöffnet werden. Änderungen werden erst nach „Einrichtung speichern“ übernommen und danach neu geladen.
+
+Zuerst werden die Controller-Einstellungen (Sicherheitsreserve, Aktualisierungsintervall und maximales Sensordatenalter) festgelegt. Eine Verteilung enthält eine eindeutige ID, eine optionale übergeordnete Verteilung, Stromgrenzen für L1–L3 und je einen Stromsensor. Ladestationen werden einer Verteilung zugeordnet; der Assistent fragt Phasen, Priorität, Mindest- und Maximalstrom sowie Ausgabemodus ab. Anschließend werden abhängig von den ausgewählten Phasen die Stromsensoren und die `number`-/`switch`-Ausgänge ausgewählt. Entitätsauswahlen sind auf die passende Home-Assistant-Domäne begrenzt. IDs sind nach dem Erstellen stabil, damit Entitäts-IDs nicht durch Umbenennen verwaisen.
+
+Die folgende Topologie zeigt das gespeicherte Datenmodell als Referenz. Sie muss nicht in Home Assistant eingegeben werden:
 
 ```json
 {

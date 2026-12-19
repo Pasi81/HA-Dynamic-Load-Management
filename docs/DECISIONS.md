@@ -1,5 +1,13 @@
 # Architecture Decisions
 
+## V0.0.4
+
+- Replace manual JSON entry with a step-by-step configuration flow and reuse the same editor in the options flow for later changes and additions.
+
+## V0.0.3
+
+- Bundle integration brand images with the custom integration and display the logo in the project README.
+
 ## V0.0.2
 
 - Include the minimal HACS repository metadata so the integration can be installed from HACS as a custom repository.

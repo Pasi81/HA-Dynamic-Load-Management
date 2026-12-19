@@ -2,16 +2,191 @@
   "title": "Dynamic Load Management",
   "config": {
     "step": {
-      "user": {
-        "title": "DLM topology",
-        "data": {"topology": "Topology (JSON)"},
-        "data_description": {"topology": "Configure nodes and chargers"}
+      "setup_menu": {
+        "title": "Setup manager",
+        "description": "Choose a section to configure. You can return here at any time.",
+        "data": {"section": "Setup section"}
+      },
+      "settings": {
+        "title": "Controller settings",
+        "data": {
+          "margin": "Safety margin (A)",
+          "interval": "Update interval (seconds)",
+          "max_age": "Maximum sensor age (seconds)"
+        }
+      },
+      "node_action": {
+        "title": "Distribution setup",
+        "data": {"action": "Action"}
+      },
+      "node_select": {
+        "title": "Edit distribution",
+        "data": {"node_id": "Distribution"}
+      },
+      "node_form": {
+        "title": "Distribution details",
+        "data": {
+          "id": "Unique ID",
+          "parent": "Parent distribution",
+          "limit_l1": "L1 current limit (A)",
+          "limit_l2": "L2 current limit (A)",
+          "limit_l3": "L3 current limit (A)",
+          "sensor_l1": "L1 current sensor",
+          "sensor_l2": "L2 current sensor",
+          "sensor_l3": "L3 current sensor"
+        }
+      },
+      "charger_action": {
+        "title": "Charger setup",
+        "data": {"action": "Action"}
+      },
+      "charger_select": {
+        "title": "Edit charger",
+        "data": {"charger_id": "Charger"}
+      },
+      "charger_form": {
+        "title": "Charger details",
+        "data": {
+          "id": "Unique ID",
+          "node": "Connected distribution",
+          "phase_l1": "Uses phase L1",
+          "phase_l2": "Uses phase L2",
+          "phase_l3": "Uses phase L3",
+          "priority": "Priority (lower number runs first)",
+          "min_amp": "Minimum charging current (A)",
+          "max_amp": "Maximum charging current (A)",
+          "mode": "Output mode"
+        }
+      },
+      "charger_entities": {
+        "title": "Charger entities",
+        "data": {
+          "sensor_l1": "L1 current sensor",
+          "sensor_l2": "L2 current sensor",
+          "sensor_l3": "L3 current sensor",
+          "output": "Current limit number",
+          "enable": "Enable switch",
+          "requested_output": "Requested current number"
+        }
       }
     },
-    "error": {"invalid_topology": "Invalid topology configuration"}
+    "error": {
+      "invalid_topology": "The setup is incomplete or invalid. Review the settings, distributions, and chargers.",
+      "add_node_first": "Add at least one distribution before configuring chargers.",
+      "duplicate_id": "This ID is already in use.",
+      "reserved_id": "This ID is reserved. Choose another ID.",
+      "invalid_parent": "Choose a valid parent distribution.",
+      "select_phase": "Select at least one phase.",
+      "invalid_priority": "Priority must be a whole number.",
+      "invalid_limits": "Minimum charging current must not exceed the maximum.",
+      "duplicate_output": "Each charger must use its own output entities."
+    }
   },
   "options": {
-    "step": {"init": {"title": "DLM configuration", "data": {"topology": "Topology (JSON)"}}},
-    "error": {"invalid_topology": "Invalid topology configuration"}
+    "step": {
+      "setup_menu": {
+        "title": "Setup manager",
+        "description": "Choose a section to configure. You can return here at any time.",
+        "data": {"section": "Setup section"}
+      },
+      "settings": {
+        "title": "Controller settings",
+        "data": {
+          "margin": "Safety margin (A)",
+          "interval": "Update interval (seconds)",
+          "max_age": "Maximum sensor age (seconds)"
+        }
+      },
+      "node_action": {
+        "title": "Distribution setup",
+        "data": {"action": "Action"}
+      },
+      "node_select": {
+        "title": "Edit distribution",
+        "data": {"node_id": "Distribution"}
+      },
+      "node_form": {
+        "title": "Distribution details",
+        "data": {
+          "id": "Unique ID",
+          "parent": "Parent distribution",
+          "limit_l1": "L1 current limit (A)",
+          "limit_l2": "L2 current limit (A)",
+          "limit_l3": "L3 current limit (A)",
+          "sensor_l1": "L1 current sensor",
+          "sensor_l2": "L2 current sensor",
+          "sensor_l3": "L3 current sensor"
+        }
+      },
+      "charger_action": {
+        "title": "Charger setup",
+        "data": {"action": "Action"}
+      },
+      "charger_select": {
+        "title": "Edit charger",
+        "data": {"charger_id": "Charger"}
+      },
+      "charger_form": {
+        "title": "Charger details",
+        "data": {
+          "id": "Unique ID",
+          "node": "Connected distribution",
+          "phase_l1": "Uses phase L1",
+          "phase_l2": "Uses phase L2",
+          "phase_l3": "Uses phase L3",
+          "priority": "Priority (lower number runs first)",
+          "min_amp": "Minimum charging current (A)",
+          "max_amp": "Maximum charging current (A)",
+          "mode": "Output mode"
+        }
+      },
+      "charger_entities": {
+        "title": "Charger entities",
+        "data": {
+          "sensor_l1": "L1 current sensor",
+          "sensor_l2": "L2 current sensor",
+          "sensor_l3": "L3 current sensor",
+          "output": "Current limit number",
+          "enable": "Enable switch",
+          "requested_output": "Requested current number"
+        }
+      }
+    },
+    "error": {
+      "invalid_topology": "The setup is incomplete or invalid. Review the settings, distributions, and chargers.",
+      "add_node_first": "Add at least one distribution before configuring chargers.",
+      "duplicate_id": "This ID is already in use.",
+      "reserved_id": "This ID is reserved. Choose another ID.",
+      "invalid_parent": "Choose a valid parent distribution.",
+      "select_phase": "Select at least one phase.",
+      "invalid_priority": "Priority must be a whole number.",
+      "invalid_limits": "Minimum charging current must not exceed the maximum.",
+      "duplicate_output": "Each charger must use its own output entities."
+    }
+  },
+  "selector": {
+    "section": {
+      "options": {
+        "settings": "Controller settings",
+        "nodes": "Distributions",
+        "chargers": "Chargers",
+        "finish": "Save setup"
+      }
+    },
+    "action": {
+      "options": {
+        "add": "Add",
+        "edit": "Edit"
+      }
+    },
+    "parent": {
+      "options": {"__no_parent__": "No parent"}
+    },
+    "mode": {
+      "options": {
+        "forward": "Forward limited current",
+        "separate_limit": "Separate requested current and limit"
+      }
+    }
   }
 }

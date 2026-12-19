@@ -2,16 +2,191 @@
   "title": "Dynamic Load Management",
   "config": {
     "step": {
-      "user": {
-        "title": "DLM-Topologie",
-        "data": {"topology": "Topologie (JSON)"},
-        "data_description": {"topology": "Verteilungen und Ladestationen konfigurieren"}
+      "setup_menu": {
+        "title": "Einrichtungsmanager",
+        "description": "Wählen Sie einen Bereich. Sie können jederzeit hierher zurückkehren.",
+        "data": {"section": "Einrichtungsbereich"}
+      },
+      "settings": {
+        "title": "Controller-Einstellungen",
+        "data": {
+          "margin": "Sicherheitsreserve (A)",
+          "interval": "Aktualisierungsintervall (Sekunden)",
+          "max_age": "Maximales Sensordatenalter (Sekunden)"
+        }
+      },
+      "node_action": {
+        "title": "Verteilungen einrichten",
+        "data": {"action": "Aktion"}
+      },
+      "node_select": {
+        "title": "Verteilung bearbeiten",
+        "data": {"node_id": "Verteilung"}
+      },
+      "node_form": {
+        "title": "Verteilungsdetails",
+        "data": {
+          "id": "Eindeutige ID",
+          "parent": "Übergeordnete Verteilung",
+          "limit_l1": "Stromgrenze L1 (A)",
+          "limit_l2": "Stromgrenze L2 (A)",
+          "limit_l3": "Stromgrenze L3 (A)",
+          "sensor_l1": "Stromsensor L1",
+          "sensor_l2": "Stromsensor L2",
+          "sensor_l3": "Stromsensor L3"
+        }
+      },
+      "charger_action": {
+        "title": "Ladestation einrichten",
+        "data": {"action": "Aktion"}
+      },
+      "charger_select": {
+        "title": "Ladestation bearbeiten",
+        "data": {"charger_id": "Ladestation"}
+      },
+      "charger_form": {
+        "title": "Ladestationsdetails",
+        "data": {
+          "id": "Eindeutige ID",
+          "node": "Zugehörige Verteilung",
+          "phase_l1": "Verwendet Phase L1",
+          "phase_l2": "Verwendet Phase L2",
+          "phase_l3": "Verwendet Phase L3",
+          "priority": "Priorität (kleinere Zahl zuerst)",
+          "min_amp": "Mindestladestrom (A)",
+          "max_amp": "Maximaler Ladestrom (A)",
+          "mode": "Ausgabemodus"
+        }
+      },
+      "charger_entities": {
+        "title": "Entitäten der Ladestation",
+        "data": {
+          "sensor_l1": "Stromsensor L1",
+          "sensor_l2": "Stromsensor L2",
+          "sensor_l3": "Stromsensor L3",
+          "output": "Nummer für Stromgrenze",
+          "enable": "Freigabeschalter",
+          "requested_output": "Nummer für Ladewunsch"
+        }
       }
     },
-    "error": {"invalid_topology": "Ungültige Topologie"}
+    "error": {
+      "invalid_topology": "Die Einrichtung ist unvollständig oder ungültig. Prüfen Sie Einstellungen, Verteilungen und Ladestationen.",
+      "add_node_first": "Fügen Sie zuerst mindestens eine Verteilung hinzu.",
+      "duplicate_id": "Diese ID wird bereits verwendet.",
+      "reserved_id": "Diese ID ist reserviert. Bitte wählen Sie eine andere.",
+      "invalid_parent": "Wählen Sie eine gültige übergeordnete Verteilung.",
+      "select_phase": "Wählen Sie mindestens eine Phase aus.",
+      "invalid_priority": "Die Priorität muss eine ganze Zahl sein.",
+      "invalid_limits": "Der Mindestladestrom darf den maximalen Ladestrom nicht überschreiten.",
+      "duplicate_output": "Jede Ladestation muss eigene Ausgabe-Entitäten verwenden."
+    }
   },
   "options": {
-    "step": {"init": {"title": "DLM-Konfiguration", "data": {"topology": "Topologie (JSON)"}}},
-    "error": {"invalid_topology": "Ungültige Topologie"}
+    "step": {
+      "setup_menu": {
+        "title": "Einrichtungsmanager",
+        "description": "Wählen Sie einen Bereich. Sie können jederzeit hierher zurückkehren.",
+        "data": {"section": "Einrichtungsbereich"}
+      },
+      "settings": {
+        "title": "Controller-Einstellungen",
+        "data": {
+          "margin": "Sicherheitsreserve (A)",
+          "interval": "Aktualisierungsintervall (Sekunden)",
+          "max_age": "Maximales Sensordatenalter (Sekunden)"
+        }
+      },
+      "node_action": {
+        "title": "Verteilungen einrichten",
+        "data": {"action": "Aktion"}
+      },
+      "node_select": {
+        "title": "Verteilung bearbeiten",
+        "data": {"node_id": "Verteilung"}
+      },
+      "node_form": {
+        "title": "Verteilungsdetails",
+        "data": {
+          "id": "Eindeutige ID",
+          "parent": "Übergeordnete Verteilung",
+          "limit_l1": "Stromgrenze L1 (A)",
+          "limit_l2": "Stromgrenze L2 (A)",
+          "limit_l3": "Stromgrenze L3 (A)",
+          "sensor_l1": "Stromsensor L1",
+          "sensor_l2": "Stromsensor L2",
+          "sensor_l3": "Stromsensor L3"
+        }
+      },
+      "charger_action": {
+        "title": "Ladestation einrichten",
+        "data": {"action": "Aktion"}
+      },
+      "charger_select": {
+        "title": "Ladestation bearbeiten",
+        "data": {"charger_id": "Ladestation"}
+      },
+      "charger_form": {
+        "title": "Ladestationsdetails",
+        "data": {
+          "id": "Eindeutige ID",
+          "node": "Zugehörige Verteilung",
+          "phase_l1": "Verwendet Phase L1",
+          "phase_l2": "Verwendet Phase L2",
+          "phase_l3": "Verwendet Phase L3",
+          "priority": "Priorität (kleinere Zahl zuerst)",
+          "min_amp": "Mindestladestrom (A)",
+          "max_amp": "Maximaler Ladestrom (A)",
+          "mode": "Ausgabemodus"
+        }
+      },
+      "charger_entities": {
+        "title": "Entitäten der Ladestation",
+        "data": {
+          "sensor_l1": "Stromsensor L1",
+          "sensor_l2": "Stromsensor L2",
+          "sensor_l3": "Stromsensor L3",
+          "output": "Nummer für Stromgrenze",
+          "enable": "Freigabeschalter",
+          "requested_output": "Nummer für Ladewunsch"
+        }
+      }
+    },
+    "error": {
+      "invalid_topology": "Die Einrichtung ist unvollständig oder ungültig. Prüfen Sie Einstellungen, Verteilungen und Ladestationen.",
+      "add_node_first": "Fügen Sie zuerst mindestens eine Verteilung hinzu.",
+      "duplicate_id": "Diese ID wird bereits verwendet.",
+      "reserved_id": "Diese ID ist reserviert. Bitte wählen Sie eine andere.",
+      "invalid_parent": "Wählen Sie eine gültige übergeordnete Verteilung.",
+      "select_phase": "Wählen Sie mindestens eine Phase aus.",
+      "invalid_priority": "Die Priorität muss eine ganze Zahl sein.",
+      "invalid_limits": "Der Mindestladestrom darf den maximalen Ladestrom nicht überschreiten.",
+      "duplicate_output": "Jede Ladestation muss eigene Ausgabe-Entitäten verwenden."
+    }
+  },
+  "selector": {
+    "section": {
+      "options": {
+        "settings": "Controller-Einstellungen",
+        "nodes": "Verteilungen",
+        "chargers": "Ladestationen",
+        "finish": "Einrichtung speichern"
+      }
+    },
+    "action": {
+      "options": {
+        "add": "Hinzufügen",
+        "edit": "Bearbeiten"
+      }
+    },
+    "parent": {
+      "options": {"__no_parent__": "Keine übergeordnete Verteilung"}
+    },
+    "mode": {
+      "options": {
+        "forward": "Begrenzten Strom direkt weitergeben",
+        "separate_limit": "Ladewunsch und Stromgrenze getrennt ausgeben"
+      }
+    }
   }
 }

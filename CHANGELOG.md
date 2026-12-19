@@ -1,5 +1,18 @@
 # Changelog
 
+## V0.0.4
+
+### Added
+
+- Step-by-step setup manager for controller settings, distributions, and chargers.
+- Reusable options flow to edit existing setup and add distributions or chargers.
+
+## V0.0.3
+
+### Added
+
+- Integration logo and icon assets for Home Assistant and the project README.
+
 ## V0.0.2
 
 ### Added
