@@ -1,5 +1,13 @@
 # Changelog
 
+# V0.1.1
+
+### Changed
+
+- Accept signed net-current readings for distributions, treating negative values as export while keeping charger measurements nonnegative.
+- Update the overview to display negative distribution currents and distinguish export in the phase meter.
+- Remove the invalid gross-charger-versus-net-distribution comparison from allocation.
+
 # V0.1.0
 
 ### Added

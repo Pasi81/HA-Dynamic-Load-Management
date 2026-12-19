@@ -32,7 +32,7 @@ class Charger:
 
 
 def allocate(nodes, chargers, margin=1):
-    """Allocate whole amps by priority within all ancestor phase limits."""
+    """Allocate whole amps using signed net node current and positive charger current."""
     if not finite_number(margin) or margin < 0:
         raise ValueError("Invalid safety margin")
     lookup = {node.id: node for node in nodes}
@@ -76,14 +76,12 @@ def allocate(nodes, chargers, margin=1):
             raise ValueError("Incomplete node measurements")
         for phase in PHASES:
             maximum, measured = node.limits[phase], node.measured[phase]
-            if not finite_number(maximum) or maximum <= 0 or not finite_number(measured) or measured < 0:
+            if not finite_number(maximum) or maximum <= 0 or not finite_number(measured):
                 raise ValueError("Invalid node measurement")
             existing_ev = sum(
                 charger.actual.get(phase, 0)
                 for charger in chargers if node.id in paths[charger.node]
             )
-            if existing_ev > measured:
-                raise ValueError(f"Charger current exceeds node measurement: {node.id} {phase}")
             base_load = measured - existing_ev
             residual[node.id, phase] = maximum - base_load - margin
 

@@ -110,7 +110,7 @@ class Controller:
         for entity in self.entities:
             entity.async_write_ha_state()
 
-    def read(self, entity_id):
+    def read(self, entity_id, allow_negative=False):
         state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unknown", "unavailable", "none", ""):
             raise ValueError("Missing or unavailable sensor: " + entity_id)
@@ -120,7 +120,7 @@ class Controller:
         if state.attributes.get("unit_of_measurement") != "A":
             raise ValueError("Sensor must report amperes: " + entity_id)
         value = float(state.state)
-        if not finite_number(value) or value < 0:
+        if not finite_number(value) or (value < 0 and not allow_negative):
             raise ValueError("Invalid sensor: " + entity_id)
         return value
 
@@ -171,7 +171,7 @@ class Controller:
                 requests = self.requests.copy()
                 nodes = [
                     Node(node["id"], node.get("parent"), node["limits"],
-                         {phase: self.read(entity) for phase, entity in node["sensors"].items()})
+                         {phase: self.read(entity, allow_negative=True) for phase, entity in node["sensors"].items()})
                     for node in self.config["nodes"]
                 ]
                 chargers = [

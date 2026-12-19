@@ -96,6 +96,28 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(controller.healthy)
                 self.assertEqual(instance.services.calls[0][1], "turn_off")
 
+    async def test_negative_distribution_current_is_supported(self):
+        instance = hass()
+        instance.states["sensor.l1"].state = "-1.5"
+        controller = controller_module.Controller(instance, config())
+        controller.requests["car"] = 16
+
+        await controller.run()
+
+        self.assertTrue(controller.healthy)
+        self.assertEqual(controller.allowed, {"car": 10})
+
+    async def test_negative_charger_current_stops(self):
+        instance = hass()
+        instance.states["sensor.car"].state = "-0.5"
+        controller = controller_module.Controller(instance, config())
+
+        with self.assertLogs("dlm_test.controller", level="ERROR"):
+            await controller.run()
+
+        self.assertFalse(controller.healthy)
+        self.assertEqual(instance.services.calls[0][1], "turn_off")
+
     async def test_unavailable_output_fails_without_enabling(self):
         instance = hass()
         instance.states["number.limit"].state = "unavailable"

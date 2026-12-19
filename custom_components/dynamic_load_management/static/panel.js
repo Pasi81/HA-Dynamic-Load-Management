@@ -233,7 +233,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       .join(" · ");
   }
 
-  _currentReading(entityId) {
+  _currentReading(entityId, allowNegative = false) {
     const state = this._hass?.states?.[entityId];
     if (!state || ["unknown", "unavailable", "none", ""].includes(state.state)) {
       return { value: null, error: "measurementUnavailable" };
@@ -246,7 +246,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       return { value: null, error: "measurementStale" };
     }
     const value = Number(state.state);
-    if (!Number.isFinite(value) || value < 0) {
+    if (!Number.isFinite(value) || (!allowNegative && value < 0)) {
       return { value: null, error: "measurementInvalid" };
     }
     return { value, error: null };
@@ -278,17 +278,18 @@ class DynamicLoadManagementPanel extends HTMLElement {
   _renderOverviewNode(node, depth = 0) {
     const phases = ["l1", "l2", "l3"].map((phase) => {
       const limit = node.limits[phase];
-      const reading = this._currentReading(node.sensors[phase]);
-      const ratio = reading.error ? 0 : reading.value / limit;
+      const reading = this._currentReading(node.sensors[phase], true);
+      const isExport = !reading.error && reading.value < 0;
+      const ratio = reading.error ? 0 : Math.abs(reading.value) / limit;
       const fill = Math.max(0, Math.min(100, ratio * 100));
-      const fillClass = ratio > 1 ? "over" : ratio >= 0.8 ? "near" : "";
+      const fillClass = isExport ? "export" : ratio > 1 ? "over" : ratio >= 0.8 ? "near" : "";
       const value = reading.error
         ? this._text(reading.error)
         : `${this._formatCurrent(reading.value)} / ${this._formatCurrent(limit)} ${this._text("amps")}`;
       return `
         <div class="phase-reading">
           <span class="phase-name">${phase.toUpperCase()}</span>
-          <div class="phase-meter" aria-hidden="true"><span class="${fillClass}" style="width:${fill}%"></span></div>
+          <div class="phase-meter ${isExport ? "export" : ""}" aria-hidden="true"><span class="${fillClass}" style="width:${fill}%"></span></div>
           <span class="phase-value ${reading.error ? "measurement-error" : ""}" title="${this._escape(node.sensors[phase])}">${this._escape(value)}</span>
         </div>`;
     }).join("");
@@ -589,6 +590,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
         .phase-meter span { display:block; height:100%; border-radius:inherit; background:var(--success-color,#00c853); transition:width .2s ease; }
         .phase-meter span.near { background:var(--warning-color,#ffc107); }
         .phase-meter span.over { background:var(--error-color,#db4437); }
+        .phase-meter.export { justify-content:flex-end; }
+        .phase-meter span.export { background:var(--info-color,#2196f3); }
         .phase-value { color:var(--secondary-text-color,#778096); text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
         .measurement-error { color:var(--error-color,#db4437); font-size:13px; }
         .overview-children { display:flex; flex-direction:column; gap:14px; }

@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+# V0.1.1
+
+- Allow signed net current on distribution sensors (positive import, negative export), while keeping charger-current measurements nonnegative. Replace the earlier assumption that every current sensor must be nonnegative.
+- Do not reject a signed distribution reading solely because total measured charger current exceeds that net value; export can offset charger consumption.
+
 # V0.1.0
 
 - Open the existing Lastmanagement panel on a live, phase-aware current overview and keep topology editing accessible through a header action.
@@ -49,5 +54,5 @@
 - Model electrical distribution as a parent hierarchy with per-phase limits.
 - Use a JSON configuration form to support arbitrary topologies without a custom frontend.
 - Allocate whole amps in priority/ID order; this is deterministic but not fair sharing.
-- Require nonnegative current measurements explicitly reported in amperes; do not infer units.
+- Require finite current measurements explicitly reported in amperes; do not infer units.
 - Stop all chargers before changing allocation. Service calls do not constitute actuator feedback and the implementation does not wait for physical current changes.

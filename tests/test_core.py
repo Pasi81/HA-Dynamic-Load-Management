@@ -54,9 +54,17 @@ class AllocationTests(unittest.TestCase):
             with self.subTest(request=invalid), self.assertRaises(ValueError):
                 core.allocate([node()], [charger(request=invalid)])
 
-    def test_negative_current_rejected(self):
+    def test_negative_distribution_current_accounts_for_export(self):
+        result = core.allocate(
+            [node(limit=20, measured=-5)],
+            [charger(request=16, actual=8)],
+            margin=1,
+        )
+        self.assertEqual(result, {"one": 16})
+
+    def test_negative_charger_current_is_rejected(self):
         with self.assertRaises(ValueError):
-            core.allocate([node(measured=-1)], [charger()])
+            core.allocate([node()], [charger(actual=-1)])
 
 
 if __name__ == "__main__":
