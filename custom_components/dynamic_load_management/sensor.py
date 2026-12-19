@@ -1,0 +1,43 @@
+"""Diagnostic sensors."""
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.const import UnitOfElectricCurrent
+
+from .const import DOMAIN
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    controller = hass.data[DOMAIN][entry.entry_id]
+    entities = [AllowedCurrent(controller, charger["id"]) for charger in controller.config["chargers"]]
+    entities.append(StatusSensor(controller))
+    controller.entities.extend(entities)
+    async_add_entities(entities)
+
+
+class AllowedCurrent(SensorEntity):
+    _attr_has_entity_name = False
+    _attr_device_class = SensorDeviceClass.CURRENT
+    _attr_native_unit_of_measurement = UnitOfElectricCurrent.AMPERE
+
+    def __init__(self, controller, charger_id):
+        self.controller = controller
+        self.charger_id = charger_id
+        self._attr_unique_id = f"dlm_{charger_id}_allowed"
+        self._attr_name = f"DLM {charger_id} Allowed Current"
+
+    @property
+    def native_value(self):
+        return self.controller.allowed[self.charger_id]
+
+
+class StatusSensor(SensorEntity):
+    _attr_has_entity_name = False
+    _attr_unique_id = "dlm_controller_status"
+    _attr_name = "DLM Controller Status"
+
+    def __init__(self, controller):
+        self.controller = controller
+
+    @property
+    def native_value(self):
+        return self.controller.status[:255]

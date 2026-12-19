@@ -1,0 +1,17 @@
+{
+  "title": "Dynamic Load Management",
+  "config": {
+    "step": {
+      "user": {
+        "title": "DLM topology",
+        "data": {"topology": "Topology (JSON)"},
+        "data_description": {"topology": "Configure nodes and chargers"}
+      }
+    },
+    "error": {"invalid_topology": "Invalid topology configuration"}
+  },
+  "options": {
+    "step": {"init": {"title": "DLM configuration", "data": {"topology": "Topology (JSON)"}}},
+    "error": {"invalid_topology": "Invalid topology configuration"}
+  }
+}

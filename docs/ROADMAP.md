@@ -1,0 +1,15 @@
+# Roadmap
+
+## V0.0.x
+
+- Validate integration against supported Home Assistant versions.
+- Add actuator feedback and safe handling of delayed current changes.
+- Add Home Assistant integration tests and improve sensor handling.
+- Validate charger pause behavior and communication failures.
+
+## V0.1.x and later
+
+- Graphical topology configuration and diagnostics.
+- Configurable allocation strategies, hysteresis and ramping.
+- Automatic phase switching and hardware watchdog integration.
+- Broader hardware compatibility and real-world testing.

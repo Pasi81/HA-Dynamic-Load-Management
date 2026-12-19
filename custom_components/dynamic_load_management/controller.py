@@ -1,0 +1,208 @@
+"""Configuration validation and Home Assistant controller."""
+
+import asyncio
+import logging
+
+from homeassistant.util import dt as dt_util
+
+from .core import PHASES, Charger, Node, allocate, finite_number
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def validate(config):
+    """Validate the topology before storing or using it."""
+    if not isinstance(config, dict):
+        raise ValueError("Invalid configuration")
+    nodes, chargers = config.get("nodes"), config.get("chargers")
+    if not isinstance(nodes, list) or not nodes or not isinstance(chargers, list) or not chargers:
+        raise ValueError("Nodes and chargers must be nonempty lists")
+    parents = {}
+    for node in nodes:
+        if not isinstance(node, dict):
+            raise ValueError("Invalid node")
+        node_id = node["id"]
+        if not isinstance(node_id, str) or not node_id or node_id in parents:
+            raise ValueError("Invalid node ID")
+        parent = node.get("parent")
+        if parent is not None and (not isinstance(parent, str) or not parent):
+            raise ValueError("Invalid parent")
+        parents[node_id] = parent
+        limits, sensors = node["limits"], node["sensors"]
+        if not isinstance(limits, dict) or set(limits) != set(PHASES) or any(
+            not finite_number(value) or value <= 0 for value in limits.values()
+        ):
+            raise ValueError("Invalid phase limits")
+        _validate_sensors(sensors, PHASES)
+    for node_id in parents:
+        visited = set()
+        current = node_id
+        while current is not None:
+            if current in visited or current not in parents:
+                raise ValueError("Invalid hierarchy")
+            visited.add(current)
+            current = parents[current]
+
+    charger_ids, outputs = set(), set()
+    for charger in chargers:
+        if not isinstance(charger, dict):
+            raise ValueError("Invalid charger")
+        charger_id = charger["id"]
+        if not isinstance(charger_id, str) or not charger_id or charger_id in charger_ids or charger["node"] not in parents:
+            raise ValueError("Invalid charger")
+        charger_ids.add(charger_id)
+        phases = charger["phases"]
+        if not isinstance(phases, list) or not phases or any(not isinstance(phase, str) for phase in phases):
+            raise ValueError("Invalid charger phases")
+        if len(set(phases)) != len(phases) or not set(phases) <= set(PHASES):
+            raise ValueError("Invalid charger phases")
+        _validate_sensors(charger["sensors"], phases)
+        if charger.get("mode") not in ("forward", "separate_limit"):
+            raise ValueError("Invalid output mode")
+        configured = [(charger["output"], "number"), (charger["enable"], "switch")]
+        if charger["mode"] == "separate_limit":
+            configured.append((charger["requested_output"], "number"))
+        for entity, domain in configured:
+            if not isinstance(entity, str) or not entity.startswith(domain + ".") or len(entity) <= len(domain) + 1 or entity in outputs:
+                raise ValueError("Invalid or duplicate output")
+            outputs.add(entity)
+        minimum, maximum = charger.get("min_amp", 6), charger.get("max_amp", 16)
+        if not finite_number(minimum) or not finite_number(maximum) or not 0 < minimum <= maximum:
+            raise ValueError("Invalid charging limits")
+        priority = charger.get("priority", 1)
+        if not isinstance(priority, int) or isinstance(priority, bool):
+            raise ValueError("Invalid priority")
+    for name, default, minimum in (("margin", 1, 0), ("interval", 5, 1), ("max_age", 20, 1)):
+        value = config.get(name, default)
+        if not finite_number(value) or value < minimum:
+            raise ValueError("Invalid " + name)
+    return config
+
+
+def _validate_sensors(sensors, phases):
+    if not isinstance(sensors, dict) or set(sensors) != set(phases) or any(
+        not isinstance(entity, str) or not entity.startswith("sensor.") or len(entity) <= 7
+        for entity in sensors.values()
+    ):
+        raise ValueError("Invalid current sensors")
+
+
+class Controller:
+    """Manage one integration entry."""
+
+    def __init__(self, hass, config):
+        self.hass = hass
+        self.config = validate(config)
+        self.requests = {charger["id"]: 0 for charger in config["chargers"]}
+        self.allowed = {charger["id"]: None for charger in config["chargers"]}
+        self.forwarded_requests = {}
+        self.healthy = False
+        self.status = "Not evaluated"
+        self.entities = []
+        self.lock = asyncio.Lock()
+        self.closed = False
+
+    def notify(self):
+        for entity in self.entities:
+            entity.async_write_ha_state()
+
+    def read(self, entity_id):
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("unknown", "unavailable", "none", ""):
+            raise ValueError("Missing or unavailable sensor: " + entity_id)
+        age = (dt_util.utcnow() - state.last_updated).total_seconds()
+        if age > self.config.get("max_age", 20):
+            raise ValueError("Stale sensor: " + entity_id)
+        if state.attributes.get("unit_of_measurement") != "A":
+            raise ValueError("Sensor must report amperes: " + entity_id)
+        value = float(state.state)
+        if not finite_number(value) or value < 0:
+            raise ValueError("Invalid sensor: " + entity_id)
+        return value
+
+    async def command(self, entity_id, value):
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("unknown", "unavailable", "none", ""):
+            raise ValueError("Missing or unavailable output: " + entity_id)
+        domain = entity_id.split(".", 1)[0]
+        if domain == "number":
+            await self.hass.services.async_call("number", "set_value", {"entity_id": entity_id, "value": value}, blocking=True)
+        elif domain == "switch":
+            await self.hass.services.async_call("switch", "turn_on" if value else "turn_off", {"entity_id": entity_id}, blocking=True)
+        else:
+            raise ValueError("Unsupported output entity")
+
+    async def stop_all(self):
+        """Attempt every stop, even if an earlier stop fails."""
+        failed = []
+        for charger in self.config["chargers"]:
+            try:
+                await self.command(charger["enable"], False)
+            except Exception:
+                failed.append(charger["id"])
+                _LOGGER.exception("Cannot stop charger %s", charger["id"])
+        # A service call is not a physical acknowledgement.
+        self.allowed = {charger["id"]: None for charger in self.config["chargers"]}
+        self.forwarded_requests = {}
+        if failed:
+            raise RuntimeError("Cannot stop chargers: " + ", ".join(failed))
+
+    async def shutdown(self):
+        async with self.lock:
+            self.closed = True
+            self.healthy = False
+            self.status = "Stopped"
+            try:
+                await self.stop_all()
+            except Exception as error:
+                self.status = "ERROR: " + str(error)
+                _LOGGER.exception("DLM shutdown failed")
+            self.notify()
+
+    async def run(self):
+        async with self.lock:
+            if self.closed:
+                return
+            try:
+                requests = self.requests.copy()
+                nodes = [
+                    Node(node["id"], node.get("parent"), node["limits"],
+                         {phase: self.read(entity) for phase, entity in node["sensors"].items()})
+                    for node in self.config["nodes"]
+                ]
+                chargers = [
+                    Charger(charger["id"], charger["node"], tuple(charger["phases"]),
+                            requests[charger["id"]],
+                            {phase: self.read(entity) for phase, entity in charger["sensors"].items()},
+                            charger.get("min_amp", 6), charger.get("max_amp", 16), charger.get("priority", 1))
+                    for charger in self.config["chargers"]
+                ]
+                targets = allocate(nodes, chargers, self.config.get("margin", 1))
+                forwarded = {
+                    charger["id"]: min(requests[charger["id"]], charger.get("max_amp", 16))
+                    for charger in self.config["chargers"]
+                    if charger["mode"] == "separate_limit" and targets[charger["id"]] > 0
+                }
+                if targets != self.allowed or forwarded != self.forwarded_requests:
+                    await self.stop_all()
+                    for charger in self.config["chargers"]:
+                        target = targets[charger["id"]]
+                        if target <= 0:
+                            continue
+                        if charger["mode"] == "separate_limit":
+                            await self.command(charger["requested_output"], forwarded[charger["id"]])
+                        await self.command(charger["output"], target)
+                        await self.command(charger["enable"], True)
+                self.allowed = targets
+                self.forwarded_requests = forwarded
+                self.healthy = True
+                self.status = "Running"
+            except Exception as error:
+                self.healthy = False
+                self.status = "ERROR: " + str(error)
+                _LOGGER.exception("DLM safety stop")
+                try:
+                    await self.stop_all()
+                except Exception as stop_error:
+                    self.status += "; stop failed: " + str(stop_error)
+            self.notify()

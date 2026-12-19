@@ -1,0 +1,144 @@
+"""Controller tests using a minimal Home Assistant service/state stub."""
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+import importlib.util
+from pathlib import Path
+import sys
+import types
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "dynamic_load_management"
+package = types.ModuleType("dlm_test")
+package.__path__ = [str(ROOT)]
+sys.modules["dlm_test"] = package
+homeassistant = types.ModuleType("homeassistant")
+util = types.ModuleType("homeassistant.util")
+util.dt = types.SimpleNamespace(utcnow=lambda: datetime.now(timezone.utc))
+homeassistant.util = util
+sys.modules["homeassistant"] = homeassistant
+sys.modules["homeassistant.util"] = util
+spec = importlib.util.spec_from_file_location("dlm_test.controller", ROOT / "controller.py")
+controller_module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = controller_module
+spec.loader.exec_module(controller_module)
+
+
+def config(mode="forward"):
+    charger = {
+        "id": "car", "node": "root", "phases": ["l1"],
+        "sensors": {"l1": "sensor.car"}, "mode": mode,
+        "output": "number.limit", "enable": "switch.car",
+    }
+    if mode == "separate_limit":
+        charger["requested_output"] = "number.request"
+    return {
+        "nodes": [{"id": "root", "limits": dict.fromkeys(("l1", "l2", "l3"), 10),
+                   "sensors": {phase: f"sensor.{phase}" for phase in ("l1", "l2", "l3")}}],
+        "chargers": [charger], "margin": 1,
+    }
+
+
+class Services:
+    def __init__(self):
+        self.calls = []
+        self.fail_stop = False
+
+    async def async_call(self, domain, service, data, blocking):
+        self.calls.append((domain, service, data))
+        if self.fail_stop and service == "turn_off":
+            raise RuntimeError("offline")
+
+
+def hass():
+    now = datetime.now(timezone.utc)
+    states = {
+        f"sensor.{phase}": types.SimpleNamespace(state="0", last_updated=now, attributes={"unit_of_measurement": "A"})
+        for phase in ("l1", "l2", "l3", "car")
+    }
+    for entity, state in (("switch.car", "off"), ("number.limit", "0"), ("number.request", "0")):
+        states[entity] = types.SimpleNamespace(state=state, last_updated=now, attributes={})
+    return types.SimpleNamespace(states=states, services=Services())
+
+
+class ControllerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stops_before_enabling_and_limits_request(self):
+        instance = hass()
+        controller = controller_module.Controller(instance, config())
+        controller.requests["car"] = 16
+        await controller.run()
+        self.assertEqual(controller.allowed, {"car": 9})
+        self.assertEqual([call[1] for call in instance.services.calls], ["turn_off", "set_value", "turn_on"])
+        self.assertEqual(instance.services.calls[1][2]["value"], 9)
+
+    async def test_failed_stop_does_not_enable_and_result_is_unknown(self):
+        instance = hass()
+        instance.services.fail_stop = True
+        controller = controller_module.Controller(instance, config())
+        controller.requests["car"] = 16
+        with self.assertLogs("dlm_test.controller", level="ERROR"):
+            await controller.run()
+        self.assertFalse(controller.healthy)
+        self.assertIsNone(controller.allowed["car"])
+        self.assertNotIn("turn_on", [call[1] for call in instance.services.calls])
+
+    async def test_stale_or_wrong_unit_stops(self):
+        for kind in ("stale", "unit"):
+            with self.subTest(kind=kind):
+                instance = hass()
+                if kind == "stale":
+                    instance.states["sensor.l1"].last_updated -= timedelta(minutes=1)
+                else:
+                    instance.states["sensor.l1"].attributes["unit_of_measurement"] = "mA"
+                controller = controller_module.Controller(instance, config())
+                with self.assertLogs("dlm_test.controller", level="ERROR"):
+                    await controller.run()
+                self.assertFalse(controller.healthy)
+                self.assertEqual(instance.services.calls[0][1], "turn_off")
+
+    async def test_unavailable_output_fails_without_enabling(self):
+        instance = hass()
+        instance.states["number.limit"].state = "unavailable"
+        controller = controller_module.Controller(instance, config())
+        controller.requests["car"] = 16
+        with self.assertLogs("dlm_test.controller", level="ERROR"):
+            await controller.run()
+        self.assertFalse(controller.healthy)
+        self.assertNotIn("turn_on", [call[1] for call in instance.services.calls])
+
+    async def test_separate_request_updates_when_limit_unchanged(self):
+        instance = hass()
+        controller = controller_module.Controller(instance, config("separate_limit"))
+        controller.requests["car"] = 12
+        await controller.run()
+        controller.requests["car"] = 14
+        await controller.run()
+        requests = [data["value"] for _, service, data in instance.services.calls
+                    if service == "set_value" and data["entity_id"] == "number.request"]
+        self.assertEqual(requests, [12, 14])
+        self.assertEqual(controller.allowed["car"], 9)
+
+    async def test_shutdown_prevents_queued_restart(self):
+        instance = hass()
+        controller = controller_module.Controller(instance, config())
+        await controller.shutdown()
+        calls = len(instance.services.calls)
+        controller.requests["car"] = 16
+        await controller.run()
+        self.assertEqual(len(instance.services.calls), calls)
+
+
+class ValidationTests(unittest.TestCase):
+    def test_duplicate_outputs_and_invalid_priority_rejected(self):
+        topology = config("separate_limit")
+        topology["chargers"][0]["requested_output"] = "number.limit"
+        with self.assertRaises(ValueError):
+            controller_module.validate(topology)
+        topology = config()
+        topology["chargers"][0]["priority"] = "high"
+        with self.assertRaises(ValueError):
+            controller_module.validate(topology)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,19 @@
+# Changelog
+
+## V0.0.1
+
+### Added
+
+- Experimental Home Assistant integration with JSON configuration and diagnostics.
+- Phase-aware priority allocation across cascaded distribution nodes.
+- Virtual requests, direct forwarding and separate limit outputs.
+- Basic input validation, stop attempts on errors and isolated automated tests.
+- German and English configuration translations and project documentation.
+
+### Known limitations
+
+- No verified physical actuator acknowledgement or hardware watchdog.
+- No complete handling of delayed physical current changes, ramping or pause timing.
+- No automatic phase switching or graphical topology editor.
+- No real Home Assistant integration or hardware tests.
+- Not a certified electrical protection device; experimental use only.

@@ -1,0 +1,17 @@
+{
+  "title": "Dynamic Load Management",
+  "config": {
+    "step": {
+      "user": {
+        "title": "DLM-Topologie",
+        "data": {"topology": "Topologie (JSON)"},
+        "data_description": {"topology": "Verteilungen und Ladestationen konfigurieren"}
+      }
+    },
+    "error": {"invalid_topology": "Ungültige Topologie"}
+  },
+  "options": {
+    "step": {"init": {"title": "DLM-Konfiguration", "data": {"topology": "Topologie (JSON)"}}},
+    "error": {"invalid_topology": "Ungültige Topologie"}
+  }
+}

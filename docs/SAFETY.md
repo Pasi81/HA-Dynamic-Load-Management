@@ -1,0 +1,14 @@
+# Sicherheit
+
+**Experimenteller Prototyp. Nicht als alleinigen elektrischen Überlastschutz einsetzen.** Ein unabhängig dimensionierter und funktionsfähiger technischer Schutz ist verpflichtend; eine Elektrofachkraft muss die Anlage beurteilen.
+
+Bekannte Grenzen:
+
+- Keine zertifizierte Schutzeinrichtung, keine bestätigte physische Aktorrückmeldung und kein Hardware-Watchdog.
+- Ein erfolgreicher Home-Assistant-Serviceaufruf beweist weder Kommunikation noch Schaltung oder Stromreduzierung. Auch der Status „Running“ bestätigt nur eine erfolgreiche Berechnung und Serviceaufrufe. Die Verfügbarkeit von Ausgängen wird nur vor einem Befehl überprüft, nicht kontinuierlich.
+- Beim Umverteilen werden Ausschaltbefehle gesendet, aber nicht auf physische Stromabsenkung gewartet. Verzögerte oder fehlgeschlagene Schaltvorgänge können zur Überlastung führen.
+- Messwerte verschiedener Sensoren sind nicht synchron. Fehlerhafte Phasenzuordnung, Messwerte, Einheiten oder Topologie können zu falschen Ergebnissen führen.
+- Bei Home-Assistant-, Netzwerk-, Sensor- oder Aktorausfall sind Abschaltbefehle nicht garantiert. Fehlerhafte Abschaltversuche werden protokolliert; der Sollwert wird dann als unbekannt angezeigt.
+- Keine validierte Ladepausenzeit, kein kontrolliertes Hochfahren und keine umfassenden Integrations- oder Hardwaretests.
+
+Vor einem praktischen Einsatz müssen mindestens Phasen, Messwerte, Aktualität, Aktoren, Pausenverhalten, Kommunikation und unabhängige Schutzeinrichtungen durch qualifizierte Personen überprüft werden. Diese Liste macht den Prototyp nicht betriebs- oder sicherheitszertifiziert.
