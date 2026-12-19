@@ -1,5 +1,11 @@
 # Changelog
 
+# V0.1.2
+
+### Changed
+
+- Allow entity IDs in the setup editor to be typed or pasted while retaining domain-filtered autocomplete suggestions.
+
 # V0.1.1
 
 ### Changed

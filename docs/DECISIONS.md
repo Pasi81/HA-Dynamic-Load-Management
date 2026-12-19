@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+# V0.1.2
+
+- Use editable text inputs with domain-filtered autocomplete for entity IDs. This supports typing and pasting, while preserving access to saved IDs that are not currently present in Home Assistant's state list.
+
 # V0.1.1
 
 - Allow signed net current on distribution sensors (positive import, negative export), while keeping charger-current measurements nonnegative. Replace the earlier assumption that every current sensor must be nonnegative.

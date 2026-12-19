@@ -64,6 +64,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       noParent: "Keine – dies ist eine Hauptverteilung",
       limit: "Stromgrenze Außenleiter",
       sensor: "Strommesssensor Außenleiter",
+      entityIdPlaceholder: "Entitäts-ID eingeben oder Vorschlag auswählen",
       chargerName: "Technischer Schlüssel der Ladestation",
       connectedNode: "Versorgende Stromverteilung",
       phases: "Verwendete Außenleiter",
@@ -124,6 +125,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       noParent: "None — this is a main distribution",
       limit: "Phase current limit",
       sensor: "Phase current measurement sensor",
+      entityIdPlaceholder: "Enter an entity ID or choose a suggestion",
       chargerName: "Technical charging station key",
       connectedNode: "Supplying electrical distribution",
       phases: "Phases in use",
@@ -373,25 +375,25 @@ class DynamicLoadManagementPanel extends HTMLElement {
     return `<label class="field">${this._escape(label)}<input name="${name}" type="number" min="${minimum}" step="${step}" value="${this._escape(value ?? "")}" required></label>`;
   }
 
-  _entityOptions(domain, selected) {
+  _entityOptions(domain) {
     const states = Object.values(this._hass?.states || {})
       .filter((state) => state.entity_id.startsWith(`${domain}.`))
       .sort((left, right) => left.entity_id.localeCompare(right.entity_id));
-    const selectedExists = states.some((state) => state.entity_id === selected);
-    const missingOption = selected && !selectedExists
-      ? `<option value="${this._escape(selected)}" selected>${this._escape(selected)} (${this._text("none")})</option>`
-      : "";
-    const options = states.map((state) => {
+    return states.map((state) => {
       const label = state.attributes.friendly_name
         ? `${state.attributes.friendly_name} · ${state.entity_id}`
         : state.entity_id;
-      return `<option value="${this._escape(state.entity_id)}" ${state.entity_id === selected ? "selected" : ""}>${this._escape(label)}</option>`;
+      return `<option value="${this._escape(state.entity_id)}" label="${this._escape(label)}"></option>`;
     }).join("");
-    return `${missingOption}<option value="">${this._text("none")}</option>${options}`;
   }
 
   _entityField(name, label, domain, selected) {
-    return `<label class="field">${this._escape(label)}<select name="${name}" required>${this._entityOptions(domain, selected)}</select></label>`;
+    const listId = `entity-options-${name}`;
+    return `
+      <label class="field">${this._escape(label)}
+        <input name="${this._escape(name)}" type="text" list="${this._escape(listId)}" value="${this._escape(selected || "")}" placeholder="${this._escape(this._text("entityIdPlaceholder"))}" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+      </label>
+      <datalist id="${this._escape(listId)}">${this._entityOptions(domain)}</datalist>`;
   }
 
   _renderNodeForm() {
@@ -714,7 +716,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
         };
         for (const phase of ["l1", "l2", "l3"]) {
           node.limits[phase] = Number(values[`limit_${phase}`]);
-          node.sensors[phase] = values[`sensor_${phase}`];
+          node.sensors[phase] = values[`sensor_${phase}`].trim();
         }
         const duplicate = next.nodes.some((existing) => existing.id === node.id && existing.id !== current?.id);
         if (duplicate) throw new Error(this._text("duplicateName"));
@@ -738,12 +740,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
           priority: Number(values.priority),
           min_amp: minAmp,
           max_amp: maxAmp,
-          sensors: Object.fromEntries(phases.map((phase) => [phase, values[`sensor_${phase}`]])),
+          sensors: Object.fromEntries(phases.map((phase) => [phase, values[`sensor_${phase}`].trim()])),
           mode: values.mode,
-          output: values.output,
-          enable: values.enable,
+          output: values.output.trim(),
+          enable: values.enable.trim(),
         };
-        if (values.mode === "separate_limit") charger.requested_output = values.requested_output;
+        if (values.mode === "separate_limit") charger.requested_output = values.requested_output.trim();
         const duplicate = next.chargers.some((existing) => existing.id === charger.id && existing.id !== current?.id);
         if (duplicate) throw new Error(this._text("duplicateName"));
         if (current) next.chargers[next.chargers.findIndex((item) => item.id === current.id)] = charger;

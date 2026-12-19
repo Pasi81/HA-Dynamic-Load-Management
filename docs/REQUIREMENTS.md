@@ -10,5 +10,6 @@
 - Show live per-phase current measurements against configured limits in the panel, and clearly identify unavailable, invalid, or stale readings.
 - Do not estimate electrical power from current readings when no power measurement is configured.
 - Allow users to edit distribution and charger display names without changing stable internal IDs or Home Assistant entity IDs.
+- Allow entity IDs in setup fields to be typed or pasted, with autocomplete suggestions filtered by entity domain.
 - Reject invalid or unavailable measurements and attempt to stop chargers on errors.
 - Explicitly document safety limitations and do not replace independent electrical protection.

@@ -110,6 +110,26 @@ class PanelRegistrationTests(unittest.TestCase):
                 )
         self.assertNotIn("this.shadowRoot.onclick", javascript_source)
 
+    def test_entity_fields_allow_typing_and_filtered_suggestions(self):
+        javascript_source = (
+            ROOT / "static" / "panel.js"
+        ).read_text(encoding="utf-8")
+        entity_field = re.search(
+            r"  _entityField\(name, label, domain, selected\) \{(.+?)\n  \}",
+            javascript_source,
+            re.DOTALL,
+        )
+
+        self.assertIsNotNone(entity_field)
+        self.assertIn('type="text"', entity_field.group(1))
+        self.assertIn("listId", entity_field.group(1))
+        self.assertIn("<datalist", entity_field.group(1))
+        self.assertNotIn("<select", entity_field.group(1))
+        self.assertIn(
+            ".filter((state) => state.entity_id.startsWith(`${domain}.`))",
+            javascript_source,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
