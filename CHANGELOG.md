@@ -1,5 +1,11 @@
 # Changelog
 
+## V0.0.5
+
+### Fixed
+
+- Automatically publish GitHub releases from version tags so HACS can show the semantic version instead of a commit hash.
+
 ## V0.0.4
 
 ### Added

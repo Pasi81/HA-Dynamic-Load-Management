@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+## V0.0.5
+
+- Automatically publish GitHub releases for numeric version tags, matching the integration manifest; without a release HACS reports the default-branch commit hash.
+
 ## V0.0.4
 
 - Replace manual JSON entry with a step-by-step configuration flow and reuse the same editor in the options flow for later changes and additions.
