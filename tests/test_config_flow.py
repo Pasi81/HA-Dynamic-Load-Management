@@ -1,6 +1,7 @@
 """Tests for the setup manager without a Home Assistant runtime."""
 
 import importlib
+import json
 from pathlib import Path
 import sys
 import types
@@ -60,7 +61,10 @@ def _install_home_assistant_stubs():
     selector = types.ModuleType("homeassistant.helpers.selector")
     selector.SelectSelector = Selector
     selector.SelectSelectorConfig = lambda **kwargs: kwargs
-    selector.SelectSelectorMode = types.SimpleNamespace(DROPDOWN="dropdown")
+    selector.SelectSelectorMode = types.SimpleNamespace(
+        DROPDOWN="dropdown",
+        LIST="list",
+    )
     selector.NumberSelector = Selector
     selector.NumberSelectorConfig = lambda **kwargs: kwargs
     selector.NumberSelectorMode = types.SimpleNamespace(BOX="box")
@@ -90,6 +94,8 @@ package = types.ModuleType(PACKAGE_NAME)
 package.__path__ = [str(ROOT)]
 sys.modules[PACKAGE_NAME] = package
 config_flow = importlib.import_module(f"{PACKAGE_NAME}.config_flow")
+STRINGS_PATH = ROOT / "strings.json"
+GERMAN_TRANSLATION_PATH = ROOT / "translations" / "de.json"
 
 
 def node_form(node_id="house", parent=config_flow.NO_PARENT):
@@ -225,6 +231,38 @@ class SetupFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["step_id"], "charger_form")
         self.assertEqual(result["errors"], {"base": "invalid_limits"})
         self.assertEqual(len(flow._draft["chargers"]), 1)
+
+
+class FlowTranslationTests(unittest.TestCase):
+    def test_setup_overview_uses_visible_choice_list(self):
+        flow = config_flow.DlmFlow()
+        schema = flow._menu_schema()
+        section_field = next(key for key in schema if key.key == "section")
+
+        self.assertEqual(schema[section_field].config["mode"], "list")
+
+    def test_setup_steps_have_descriptions_and_matching_translations(self):
+        with STRINGS_PATH.open(encoding="utf-8") as source_file:
+            source = json.load(source_file)
+        with GERMAN_TRANSLATION_PATH.open(encoding="utf-8") as translation_file:
+            german = json.load(translation_file)
+
+        for flow_name in ("config", "options"):
+            source_steps = source[flow_name]["step"]
+            translated_steps = german[flow_name]["step"]
+            self.assertEqual(set(source_steps), set(translated_steps))
+            for step_id, step in source_steps.items():
+                with self.subTest(flow=flow_name, step=step_id):
+                    self.assertTrue(step.get("description"))
+                    self.assertTrue(translated_steps[step_id].get("description"))
+                    self.assertEqual(
+                        set(step["data"]),
+                        set(translated_steps[step_id]["data"]),
+                    )
+                    self.assertTrue(
+                        set(step.get("data_description", {}))
+                        <= set(step["data"])
+                    )
 
 
 if __name__ == "__main__":

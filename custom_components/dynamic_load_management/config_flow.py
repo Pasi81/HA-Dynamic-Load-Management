@@ -13,10 +13,14 @@ from .core import PHASES
 NO_PARENT = "__no_parent__"
 
 
-def _select(options, translation_key=None):
+def _select(
+    options,
+    translation_key=None,
+    mode=selector.SelectSelectorMode.DROPDOWN,
+):
     config = {
         "options": options,
-        "mode": selector.SelectSelectorMode.DROPDOWN,
+        "mode": mode,
     }
     if translation_key:
         config["translation_key"] = translation_key
@@ -86,7 +90,9 @@ class _SetupFlowMixin:
     def _menu_schema():
         return vol.Schema({
             vol.Required("section"): _select(
-                ["settings", "nodes", "chargers", "finish"], "section"
+                ["settings", "nodes", "chargers", "finish"],
+                "section",
+                selector.SelectSelectorMode.LIST,
             )
         })
 
@@ -115,7 +121,9 @@ class _SetupFlowMixin:
         return self.async_show_form(
             step_id="node_action",
             data_schema=vol.Schema({
-                vol.Required("action"): _select(actions, "action")
+                vol.Required("action"): _select(
+                    actions, "action", selector.SelectSelectorMode.LIST
+                )
             }),
         )
 
@@ -238,7 +246,9 @@ class _SetupFlowMixin:
         return self.async_show_form(
             step_id="charger_action",
             data_schema=vol.Schema({
-                vol.Required("action"): _select(actions, "action")
+                vol.Required("action"): _select(
+                    actions, "action", selector.SelectSelectorMode.LIST
+                )
             }),
         )
 

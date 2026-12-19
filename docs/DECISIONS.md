@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+## V0.0.7
+
+- Prefer descriptive setup step titles, field labels and explanations over abbreviations so users can understand configuration choices without prior knowledge of the internal model.
+
 ## V0.0.6
 
 - Check out the triggering tag in the release workflow so GitHub CLI can verify it before publishing the versioned release.

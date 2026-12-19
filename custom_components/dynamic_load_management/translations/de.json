@@ -3,188 +3,272 @@
   "config": {
     "step": {
       "setup_menu": {
-        "title": "Einrichtungsmanager",
-        "description": "Wählen Sie einen Bereich. Sie können jederzeit hierher zurückkehren.",
-        "data": {"section": "Einrichtungsbereich"}
+        "title": "Einrichtungsübersicht",
+        "description": "Richten Sie den Controller ein, ergänzen Sie Ihre Stromverteilungen und Ladestationen und speichern Sie anschließend alles gemeinsam.",
+        "data": {"section": "Was möchten Sie einrichten?"}
       },
       "settings": {
         "title": "Controller-Einstellungen",
+        "description": "Legen Sie fest, wie oft Messwerte geprüft werden und wie viel Stromreserve frei bleibt. Fehlende oder veraltete Messwerte gelten weiterhin als Fehler.",
         "data": {
-          "margin": "Sicherheitsreserve (A)",
-          "interval": "Aktualisierungsintervall (Sekunden)",
-          "max_age": "Maximales Sensordatenalter (Sekunden)"
+          "margin": "Freizuhaltende Stromreserve (Ampere)",
+          "interval": "Zeit zwischen den Prüfungen (Sekunden)",
+          "max_age": "Maximales Alter eines Messwerts (Sekunden)"
+        },
+        "data_description": {
+          "margin": "Diese Reserve bleibt auf jeder Phase frei und wird niemals zum Laden zugeteilt.",
+          "interval": "Wie oft der Controller den zulässigen Ladestrom neu berechnet.",
+          "max_age": "Ältere Messwerte gelten als nicht verfügbar und führen zum Abschalten des Ladevorgangs."
         }
       },
       "node_action": {
-        "title": "Verteilungen einrichten",
-        "data": {"action": "Aktion"}
+        "title": "Stromverteilungen verwalten",
+        "description": "Legen Sie eine neue Stromverteilung an oder wählen Sie eine vorhandene zum Ändern aus.",
+        "data": {"action": "Gewünschte Aktion"}
       },
       "node_select": {
-        "title": "Verteilung bearbeiten",
-        "data": {"node_id": "Verteilung"}
+        "title": "Stromverteilung zum Bearbeiten auswählen",
+        "description": "Wählen Sie die Stromverteilung aus, deren Grenzen, übergeordnete Verteilung oder Messsensoren Sie ändern möchten.",
+        "data": {"node_id": "Stromverteilung"}
       },
       "node_form": {
-        "title": "Verteilungsdetails",
+        "title": "Details der Stromverteilung",
+        "description": "Legen Sie die Position in der Stromhierarchie, die Stromgrenzen jeder Phase und die passenden Messsensoren fest.",
         "data": {
-          "id": "Eindeutige ID",
-          "parent": "Übergeordnete Verteilung",
-          "limit_l1": "Stromgrenze L1 (A)",
-          "limit_l2": "Stromgrenze L2 (A)",
-          "limit_l3": "Stromgrenze L3 (A)",
-          "sensor_l1": "Stromsensor L1",
-          "sensor_l2": "Stromsensor L2",
-          "sensor_l3": "Stromsensor L3"
+          "id": "Eindeutiger interner Name",
+          "parent": "Übergeordnete Stromverteilung",
+          "limit_l1": "Stromgrenze Außenleiter L1 (Ampere)",
+          "limit_l2": "Stromgrenze Außenleiter L2 (Ampere)",
+          "limit_l3": "Stromgrenze Außenleiter L3 (Ampere)",
+          "sensor_l1": "Strommesssensor Außenleiter L1",
+          "sensor_l2": "Strommesssensor Außenleiter L2",
+          "sensor_l3": "Strommesssensor Außenleiter L3"
+        },
+        "data_description": {
+          "id": "Ein eindeutiger interner Name. Er bleibt nach dem Einrichten unverändert.",
+          "parent": "Wählen Sie die Stromverteilung, die diese Verteilung versorgt, oder „Keine“, wenn es der Hausanschluss ist.",
+          "limit_l1": "Der maximal zulässige Strom auf Außenleiter L1.",
+          "limit_l2": "Der maximal zulässige Strom auf Außenleiter L2.",
+          "limit_l3": "Der maximal zulässige Strom auf Außenleiter L3.",
+          "sensor_l1": "Wählen Sie einen Sensor, der den Strom auf Außenleiter L1 in Ampere meldet.",
+          "sensor_l2": "Wählen Sie einen Sensor, der den Strom auf Außenleiter L2 in Ampere meldet.",
+          "sensor_l3": "Wählen Sie einen Sensor, der den Strom auf Außenleiter L3 in Ampere meldet."
         }
       },
       "charger_action": {
-        "title": "Ladestation einrichten",
-        "data": {"action": "Aktion"}
+        "title": "Ladestationen verwalten",
+        "description": "Legen Sie eine neue Ladestation an oder wählen Sie eine vorhandene zum Ändern aus.",
+        "data": {"action": "Gewünschte Aktion"}
       },
       "charger_select": {
-        "title": "Ladestation bearbeiten",
+        "title": "Ladestation zum Bearbeiten auswählen",
+        "description": "Wählen Sie die Ladestation aus, bei der Sie Stromverteilung, Phasen, Strombereich oder Ausgabemodus ändern möchten.",
         "data": {"charger_id": "Ladestation"}
       },
       "charger_form": {
-        "title": "Ladestationsdetails",
+        "title": "Details der Ladestation",
+        "description": "Wählen Sie die versorgende Stromverteilung und die verwendeten Phasen. Legen Sie anschließend Strombereich und Priorität fest.",
         "data": {
-          "id": "Eindeutige ID",
-          "node": "Zugehörige Verteilung",
-          "phase_l1": "Verwendet Phase L1",
-          "phase_l2": "Verwendet Phase L2",
-          "phase_l3": "Verwendet Phase L3",
-          "priority": "Priorität (kleinere Zahl zuerst)",
-          "min_amp": "Mindestladestrom (A)",
-          "max_amp": "Maximaler Ladestrom (A)",
-          "mode": "Ausgabemodus"
+          "id": "Eindeutiger interner Name",
+          "node": "Zugehörige Stromverteilung",
+          "phase_l1": "Ladestation verwendet Außenleiter L1",
+          "phase_l2": "Ladestation verwendet Außenleiter L2",
+          "phase_l3": "Ladestation verwendet Außenleiter L3",
+          "priority": "Bedienreihenfolge (kleinere Zahlen zuerst)",
+          "min_amp": "Mindestladestrom (Ampere)",
+          "max_amp": "Maximaler Ladestrom (Ampere)",
+          "mode": "Art der Stromvorgabe an die Ladestation"
+        },
+        "data_description": {
+          "id": "Ein eindeutiger interner Name. Er bleibt nach dem Einrichten unverändert.",
+          "node": "Wählen Sie die Stromverteilung, von der diese Ladestation versorgt wird.",
+          "phase_l1": "Nur auswählen, wenn die Ladestation Strom über Außenleiter L1 bezieht.",
+          "phase_l2": "Nur auswählen, wenn die Ladestation Strom über Außenleiter L2 bezieht.",
+          "phase_l3": "Nur auswählen, wenn die Ladestation Strom über Außenleiter L3 bezieht.",
+          "priority": "Bei begrenzter Kapazität wird zuerst die Ladestation mit der kleinsten Zahl bedient.",
+          "min_amp": "Der Ladevorgang wird pausiert, statt einen kleineren Strom zuzuteilen.",
+          "max_amp": "Der Controller teilt nie mehr als diesen Wert oder den externen Ladewunsch zu – maßgeblich ist der kleinere Wert.",
+          "mode": "Wählen Sie, ob eine Zahl den begrenzten Strom erhält oder getrennte Zahlen Ladewunsch und Stromgrenze erhalten."
         }
       },
       "charger_entities": {
-        "title": "Entitäten der Ladestation",
+        "title": "Entitäten der Ladestation verbinden",
+        "description": "Wählen Sie die Messsensoren und Steuerelemente dieser Ladestation aus. Die Auswahl zeigt nur passende Home-Assistant-Entitätstypen.",
         "data": {
-          "sensor_l1": "Stromsensor L1",
-          "sensor_l2": "Stromsensor L2",
-          "sensor_l3": "Stromsensor L3",
-          "output": "Nummer für Stromgrenze",
-          "enable": "Freigabeschalter",
-          "requested_output": "Nummer für Ladewunsch"
+          "sensor_l1": "Strommesssensor Außenleiter L1",
+          "sensor_l2": "Strommesssensor Außenleiter L2",
+          "sensor_l3": "Strommesssensor Außenleiter L3",
+          "output": "Zahlen-Entität für den zulässigen Ladestrom",
+          "enable": "Schalter zum Freigeben oder Pausieren des Ladevorgangs",
+          "requested_output": "Zahlen-Entität für den externen Ladewunsch"
+        },
+        "data_description": {
+          "sensor_l1": "Wählen Sie einen Sensor, der den Ladestationsstrom auf Außenleiter L1 in Ampere meldet.",
+          "sensor_l2": "Wählen Sie einen Sensor, der den Ladestationsstrom auf Außenleiter L2 in Ampere meldet.",
+          "sensor_l3": "Wählen Sie einen Sensor, der den Ladestationsstrom auf Außenleiter L3 in Ampere meldet.",
+          "output": "Der Controller schreibt den berechneten, sicheren Ladestrom in diese Zahlen-Entität.",
+          "enable": "Der Controller schaltet diesen Schalter vor einer Änderung der Stromgrenze aus und bei zulässigem Laden wieder ein.",
+          "requested_output": "Wird nur beim getrennten Ausgabemodus für Ladewunsch und Stromgrenze verwendet."
         }
       }
     },
     "error": {
-      "invalid_topology": "Die Einrichtung ist unvollständig oder ungültig. Prüfen Sie Einstellungen, Verteilungen und Ladestationen.",
-      "add_node_first": "Fügen Sie zuerst mindestens eine Verteilung hinzu.",
-      "duplicate_id": "Diese ID wird bereits verwendet.",
-      "reserved_id": "Diese ID ist reserviert. Bitte wählen Sie eine andere.",
-      "invalid_parent": "Wählen Sie eine gültige übergeordnete Verteilung.",
-      "select_phase": "Wählen Sie mindestens eine Phase aus.",
-      "invalid_priority": "Die Priorität muss eine ganze Zahl sein.",
+      "invalid_topology": "Die Einrichtung ist unvollständig oder ungültig. Prüfen Sie die Einstellungen, Stromverteilungen und Ladestationen.",
+      "add_node_first": "Fügen Sie zuerst mindestens eine Stromverteilung hinzu.",
+      "duplicate_id": "Dieser interne Name wird bereits verwendet.",
+      "reserved_id": "Dieser Name ist reserviert. Bitte wählen Sie einen anderen.",
+      "invalid_parent": "Wählen Sie eine gültige übergeordnete Stromverteilung.",
+      "select_phase": "Wählen Sie mindestens einen verwendeten Außenleiter aus.",
+      "invalid_priority": "Die Bedienreihenfolge muss eine ganze Zahl sein.",
       "invalid_limits": "Der Mindestladestrom darf den maximalen Ladestrom nicht überschreiten.",
-      "duplicate_output": "Jede Ladestation muss eigene Ausgabe-Entitäten verwenden."
+      "duplicate_output": "Jede Ladestation muss eigene Steuerelemente verwenden."
     }
   },
   "options": {
     "step": {
       "setup_menu": {
-        "title": "Einrichtungsmanager",
-        "description": "Wählen Sie einen Bereich. Sie können jederzeit hierher zurückkehren.",
-        "data": {"section": "Einrichtungsbereich"}
+        "title": "Einrichtungsübersicht",
+        "description": "Richten Sie den Controller ein, ergänzen Sie Ihre Stromverteilungen und Ladestationen und speichern Sie anschließend alles gemeinsam.",
+        "data": {"section": "Was möchten Sie einrichten?"}
       },
       "settings": {
         "title": "Controller-Einstellungen",
+        "description": "Legen Sie fest, wie oft Messwerte geprüft werden und wie viel Stromreserve frei bleibt. Fehlende oder veraltete Messwerte gelten weiterhin als Fehler.",
         "data": {
-          "margin": "Sicherheitsreserve (A)",
-          "interval": "Aktualisierungsintervall (Sekunden)",
-          "max_age": "Maximales Sensordatenalter (Sekunden)"
+          "margin": "Freizuhaltende Stromreserve (Ampere)",
+          "interval": "Zeit zwischen den Prüfungen (Sekunden)",
+          "max_age": "Maximales Alter eines Messwerts (Sekunden)"
+        },
+        "data_description": {
+          "margin": "Diese Reserve bleibt auf jeder Phase frei und wird niemals zum Laden zugeteilt.",
+          "interval": "Wie oft der Controller den zulässigen Ladestrom neu berechnet.",
+          "max_age": "Ältere Messwerte gelten als nicht verfügbar und führen zum Abschalten des Ladevorgangs."
         }
       },
       "node_action": {
-        "title": "Verteilungen einrichten",
-        "data": {"action": "Aktion"}
+        "title": "Stromverteilungen verwalten",
+        "description": "Legen Sie eine neue Stromverteilung an oder wählen Sie eine vorhandene zum Ändern aus.",
+        "data": {"action": "Gewünschte Aktion"}
       },
       "node_select": {
-        "title": "Verteilung bearbeiten",
-        "data": {"node_id": "Verteilung"}
+        "title": "Stromverteilung zum Bearbeiten auswählen",
+        "description": "Wählen Sie die Stromverteilung aus, deren Grenzen, übergeordnete Verteilung oder Messsensoren Sie ändern möchten.",
+        "data": {"node_id": "Stromverteilung"}
       },
       "node_form": {
-        "title": "Verteilungsdetails",
+        "title": "Details der Stromverteilung",
+        "description": "Legen Sie die Position in der Stromhierarchie, die Stromgrenzen jeder Phase und die passenden Messsensoren fest.",
         "data": {
-          "id": "Eindeutige ID",
-          "parent": "Übergeordnete Verteilung",
-          "limit_l1": "Stromgrenze L1 (A)",
-          "limit_l2": "Stromgrenze L2 (A)",
-          "limit_l3": "Stromgrenze L3 (A)",
-          "sensor_l1": "Stromsensor L1",
-          "sensor_l2": "Stromsensor L2",
-          "sensor_l3": "Stromsensor L3"
+          "id": "Eindeutiger interner Name",
+          "parent": "Übergeordnete Stromverteilung",
+          "limit_l1": "Stromgrenze Außenleiter L1 (Ampere)",
+          "limit_l2": "Stromgrenze Außenleiter L2 (Ampere)",
+          "limit_l3": "Stromgrenze Außenleiter L3 (Ampere)",
+          "sensor_l1": "Strommesssensor Außenleiter L1",
+          "sensor_l2": "Strommesssensor Außenleiter L2",
+          "sensor_l3": "Strommesssensor Außenleiter L3"
+        },
+        "data_description": {
+          "id": "Ein eindeutiger interner Name. Er bleibt nach dem Einrichten unverändert.",
+          "parent": "Wählen Sie die Stromverteilung, die diese Verteilung versorgt, oder „Keine“, wenn es der Hausanschluss ist.",
+          "limit_l1": "Der maximal zulässige Strom auf Außenleiter L1.",
+          "limit_l2": "Der maximal zulässige Strom auf Außenleiter L2.",
+          "limit_l3": "Der maximal zulässige Strom auf Außenleiter L3.",
+          "sensor_l1": "Wählen Sie einen Sensor, der den Strom auf Außenleiter L1 in Ampere meldet.",
+          "sensor_l2": "Wählen Sie einen Sensor, der den Strom auf Außenleiter L2 in Ampere meldet.",
+          "sensor_l3": "Wählen Sie einen Sensor, der den Strom auf Außenleiter L3 in Ampere meldet."
         }
       },
       "charger_action": {
-        "title": "Ladestation einrichten",
-        "data": {"action": "Aktion"}
+        "title": "Ladestationen verwalten",
+        "description": "Legen Sie eine neue Ladestation an oder wählen Sie eine vorhandene zum Ändern aus.",
+        "data": {"action": "Gewünschte Aktion"}
       },
       "charger_select": {
-        "title": "Ladestation bearbeiten",
+        "title": "Ladestation zum Bearbeiten auswählen",
+        "description": "Wählen Sie die Ladestation aus, bei der Sie Stromverteilung, Phasen, Strombereich oder Ausgabemodus ändern möchten.",
         "data": {"charger_id": "Ladestation"}
       },
       "charger_form": {
-        "title": "Ladestationsdetails",
+        "title": "Details der Ladestation",
+        "description": "Wählen Sie die versorgende Stromverteilung und die verwendeten Phasen. Legen Sie anschließend Strombereich und Priorität fest.",
         "data": {
-          "id": "Eindeutige ID",
-          "node": "Zugehörige Verteilung",
-          "phase_l1": "Verwendet Phase L1",
-          "phase_l2": "Verwendet Phase L2",
-          "phase_l3": "Verwendet Phase L3",
-          "priority": "Priorität (kleinere Zahl zuerst)",
-          "min_amp": "Mindestladestrom (A)",
-          "max_amp": "Maximaler Ladestrom (A)",
-          "mode": "Ausgabemodus"
+          "id": "Eindeutiger interner Name",
+          "node": "Zugehörige Stromverteilung",
+          "phase_l1": "Ladestation verwendet Außenleiter L1",
+          "phase_l2": "Ladestation verwendet Außenleiter L2",
+          "phase_l3": "Ladestation verwendet Außenleiter L3",
+          "priority": "Bedienreihenfolge (kleinere Zahlen zuerst)",
+          "min_amp": "Mindestladestrom (Ampere)",
+          "max_amp": "Maximaler Ladestrom (Ampere)",
+          "mode": "Art der Stromvorgabe an die Ladestation"
+        },
+        "data_description": {
+          "id": "Ein eindeutiger interner Name. Er bleibt nach dem Einrichten unverändert.",
+          "node": "Wählen Sie die Stromverteilung, von der diese Ladestation versorgt wird.",
+          "phase_l1": "Nur auswählen, wenn die Ladestation Strom über Außenleiter L1 bezieht.",
+          "phase_l2": "Nur auswählen, wenn die Ladestation Strom über Außenleiter L2 bezieht.",
+          "phase_l3": "Nur auswählen, wenn die Ladestation Strom über Außenleiter L3 bezieht.",
+          "priority": "Bei begrenzter Kapazität wird zuerst die Ladestation mit der kleinsten Zahl bedient.",
+          "min_amp": "Der Ladevorgang wird pausiert, statt einen kleineren Strom zuzuteilen.",
+          "max_amp": "Der Controller teilt nie mehr als diesen Wert oder den externen Ladewunsch zu – maßgeblich ist der kleinere Wert.",
+          "mode": "Wählen Sie, ob eine Zahl den begrenzten Strom erhält oder getrennte Zahlen Ladewunsch und Stromgrenze erhalten."
         }
       },
       "charger_entities": {
-        "title": "Entitäten der Ladestation",
+        "title": "Entitäten der Ladestation verbinden",
+        "description": "Wählen Sie die Messsensoren und Steuerelemente dieser Ladestation aus. Die Auswahl zeigt nur passende Home-Assistant-Entitätstypen.",
         "data": {
-          "sensor_l1": "Stromsensor L1",
-          "sensor_l2": "Stromsensor L2",
-          "sensor_l3": "Stromsensor L3",
-          "output": "Nummer für Stromgrenze",
-          "enable": "Freigabeschalter",
-          "requested_output": "Nummer für Ladewunsch"
+          "sensor_l1": "Strommesssensor Außenleiter L1",
+          "sensor_l2": "Strommesssensor Außenleiter L2",
+          "sensor_l3": "Strommesssensor Außenleiter L3",
+          "output": "Zahlen-Entität für den zulässigen Ladestrom",
+          "enable": "Schalter zum Freigeben oder Pausieren des Ladevorgangs",
+          "requested_output": "Zahlen-Entität für den externen Ladewunsch"
+        },
+        "data_description": {
+          "sensor_l1": "Wählen Sie einen Sensor, der den Ladestationsstrom auf Außenleiter L1 in Ampere meldet.",
+          "sensor_l2": "Wählen Sie einen Sensor, der den Ladestationsstrom auf Außenleiter L2 in Ampere meldet.",
+          "sensor_l3": "Wählen Sie einen Sensor, der den Ladestationsstrom auf Außenleiter L3 in Ampere meldet.",
+          "output": "Der Controller schreibt den berechneten, sicheren Ladestrom in diese Zahlen-Entität.",
+          "enable": "Der Controller schaltet diesen Schalter vor einer Änderung der Stromgrenze aus und bei zulässigem Laden wieder ein.",
+          "requested_output": "Wird nur beim getrennten Ausgabemodus für Ladewunsch und Stromgrenze verwendet."
         }
       }
     },
     "error": {
-      "invalid_topology": "Die Einrichtung ist unvollständig oder ungültig. Prüfen Sie Einstellungen, Verteilungen und Ladestationen.",
-      "add_node_first": "Fügen Sie zuerst mindestens eine Verteilung hinzu.",
-      "duplicate_id": "Diese ID wird bereits verwendet.",
-      "reserved_id": "Diese ID ist reserviert. Bitte wählen Sie eine andere.",
-      "invalid_parent": "Wählen Sie eine gültige übergeordnete Verteilung.",
-      "select_phase": "Wählen Sie mindestens eine Phase aus.",
-      "invalid_priority": "Die Priorität muss eine ganze Zahl sein.",
+      "invalid_topology": "Die Einrichtung ist unvollständig oder ungültig. Prüfen Sie die Einstellungen, Stromverteilungen und Ladestationen.",
+      "add_node_first": "Fügen Sie zuerst mindestens eine Stromverteilung hinzu.",
+      "duplicate_id": "Dieser interne Name wird bereits verwendet.",
+      "reserved_id": "Dieser Name ist reserviert. Bitte wählen Sie einen anderen.",
+      "invalid_parent": "Wählen Sie eine gültige übergeordnete Stromverteilung.",
+      "select_phase": "Wählen Sie mindestens einen verwendeten Außenleiter aus.",
+      "invalid_priority": "Die Bedienreihenfolge muss eine ganze Zahl sein.",
       "invalid_limits": "Der Mindestladestrom darf den maximalen Ladestrom nicht überschreiten.",
-      "duplicate_output": "Jede Ladestation muss eigene Ausgabe-Entitäten verwenden."
+      "duplicate_output": "Jede Ladestation muss eigene Steuerelemente verwenden."
     }
   },
   "selector": {
     "section": {
       "options": {
         "settings": "Controller-Einstellungen",
-        "nodes": "Verteilungen",
-        "chargers": "Ladestationen",
-        "finish": "Einrichtung speichern"
+        "nodes": "Stromverteilungen hinzufügen oder ändern",
+        "chargers": "Ladestationen hinzufügen oder ändern",
+        "finish": "Alle Änderungen speichern"
       }
     },
     "action": {
       "options": {
-        "add": "Hinzufügen",
-        "edit": "Bearbeiten"
+        "add": "Neuen Eintrag anlegen",
+        "edit": "Vorhandenen Eintrag ändern"
       }
     },
     "parent": {
-      "options": {"__no_parent__": "Keine übergeordnete Verteilung"}
+      "options": {"__no_parent__": "Keine übergeordnete Stromverteilung"}
     },
     "mode": {
       "options": {
-        "forward": "Begrenzten Strom direkt weitergeben",
+        "forward": "Begrenzten Ladestrom direkt weitergeben",
         "separate_limit": "Ladewunsch und Stromgrenze getrennt ausgeben"
       }
     }

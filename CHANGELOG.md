@@ -1,5 +1,11 @@
 # Changelog
 
+## V0.0.7
+
+### Improved
+
+- Make setup steps clearer with expanded terminology, field guidance and more descriptive choices in German and English.
+
 ## V0.0.6
 
 ### Fixed
