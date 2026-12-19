@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+# V0.1.0
+
+- Open the existing Lastmanagement panel on a live, phase-aware current overview and keep topology editing accessible through a header action.
+- Display only configured current sensor values and limits in amperes. Do not infer kW from current measurements; identify missing, invalid, and stale sensor values explicitly.
+
 # V0.0.12
 
 - Store editable display names separately from internal topology IDs, so users can rename visible items without changing parent references or charger entity IDs.

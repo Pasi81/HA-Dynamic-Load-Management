@@ -9,6 +9,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
     this._entryId = null;
     this._dialog = null;
     this._chargerDraft = null;
+    this._view = "overview";
     this._error = "";
     this._notice = "";
     this._loading = true;
@@ -20,6 +21,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
     if (!this._loaded) {
       this._loaded = true;
       this._load();
+    } else if (this._view === "overview" && !this._loading && this._config) {
+      this._render();
     }
   }
 
@@ -36,6 +39,11 @@ class DynamicLoadManagementPanel extends HTMLElement {
   _text(key) {
     const german = {
       title: "Lastmanagement",
+      editSetup: "Einrichtung bearbeiten",
+      showOverview: "Zur Übersicht",
+      measurementUnavailable: "Nicht verfügbar",
+      measurementStale: "Messwert veraltet",
+      measurementInvalid: "Ungültiger Messwert",
       intro: "Hier sehen Sie alle Stromverteilungen und Ladestationen. Mit den Plus-Schaltflächen ergänzen Sie Ihre Anlage direkt an der passenden Stelle.",
       settings: "Allgemeine Einstellungen",
       reserve: "Freizuhaltende Stromreserve (Ampere)",
@@ -91,6 +99,11 @@ class DynamicLoadManagementPanel extends HTMLElement {
     };
     const english = {
       title: "Load management",
+      editSetup: "Edit setup",
+      showOverview: "Show overview",
+      measurementUnavailable: "Unavailable",
+      measurementStale: "Stale reading",
+      measurementInvalid: "Invalid reading",
       intro: "All electrical distributions and charging stations are shown here. Use the plus buttons to add equipment where it belongs.",
       settings: "General settings",
       reserve: "Current reserve to keep unused (amperes)",
@@ -218,6 +231,84 @@ class DynamicLoadManagementPanel extends HTMLElement {
     return ["l1", "l2", "l3"]
       .map((phase) => `${phase.toUpperCase()} ${this._escape(values?.[phase] ?? "–")} ${this._text("amps")}`)
       .join(" · ");
+  }
+
+  _currentReading(entityId) {
+    const state = this._hass?.states?.[entityId];
+    if (!state || ["unknown", "unavailable", "none", ""].includes(state.state)) {
+      return { value: null, error: "measurementUnavailable" };
+    }
+    if (state.attributes?.unit_of_measurement !== "A") {
+      return { value: null, error: "measurementInvalid" };
+    }
+    const updatedAt = Date.parse(state.last_updated);
+    if (!Number.isFinite(updatedAt) || Date.now() - updatedAt > (this._config.max_age ?? 20) * 1000) {
+      return { value: null, error: "measurementStale" };
+    }
+    const value = Number(state.state);
+    if (!Number.isFinite(value) || value < 0) {
+      return { value: null, error: "measurementInvalid" };
+    }
+    return { value, error: null };
+  }
+
+  _formatCurrent(value) {
+    return new Intl.NumberFormat(this._hass?.language || "de-DE", {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }).format(value);
+  }
+
+  _renderOverviewCharger(charger) {
+    const readings = charger.phases.map((phase) => {
+      const reading = this._currentReading(charger.sensors[phase]);
+      const value = reading.error
+        ? this._text(reading.error)
+        : `${this._formatCurrent(reading.value)} ${this._text("amps")}`;
+      return `<span class="${reading.error ? "measurement-error" : ""}" title="${this._escape(charger.sensors[phase])}">${phase.toUpperCase()} ${this._escape(value)}</span>`;
+    }).join("");
+    return `
+      <div class="overview-charger">
+        <span class="charger-arrow" aria-hidden="true">↳</span>
+        <strong>${this._escape(this._displayLabel(charger))}</strong>
+        <div class="charger-readings">${readings}</div>
+      </div>`;
+  }
+
+  _renderOverviewNode(node, depth = 0) {
+    const phases = ["l1", "l2", "l3"].map((phase) => {
+      const limit = node.limits[phase];
+      const reading = this._currentReading(node.sensors[phase]);
+      const ratio = reading.error ? 0 : reading.value / limit;
+      const fill = Math.max(0, Math.min(100, ratio * 100));
+      const fillClass = ratio > 1 ? "over" : ratio >= 0.8 ? "near" : "";
+      const value = reading.error
+        ? this._text(reading.error)
+        : `${this._formatCurrent(reading.value)} / ${this._formatCurrent(limit)} ${this._text("amps")}`;
+      return `
+        <div class="phase-reading">
+          <span class="phase-name">${phase.toUpperCase()}</span>
+          <div class="phase-meter" aria-hidden="true"><span class="${fillClass}" style="width:${fill}%"></span></div>
+          <span class="phase-value ${reading.error ? "measurement-error" : ""}" title="${this._escape(node.sensors[phase])}">${this._escape(value)}</span>
+        </div>`;
+    }).join("");
+    const chargers = this._chargers(node.id).map((charger) => this._renderOverviewCharger(charger)).join("");
+    const children = this._children(node.id).map((child) => this._renderOverviewNode(child, depth + 1)).join("");
+    return `
+      <section class="overview-node ${depth ? "nested" : ""}">
+        <h2>${this._escape(this._displayLabel(node))}</h2>
+        <div class="phase-readings">${phases}</div>
+        ${chargers || children ? `<div class="overview-children">${chargers}${children}</div>` : ""}
+      </section>`;
+  }
+
+  _renderOverview(roots) {
+    const content = this._loading
+      ? `<div class="empty-state">${this._text("loading")}</div>`
+      : roots.length
+        ? roots.map((node) => this._renderOverviewNode(node)).join("")
+        : `<div class="empty-state">${this._text("noNodes")}</div>`;
+    return content;
   }
 
   _renderCharger(charger) {
@@ -401,12 +492,42 @@ class DynamicLoadManagementPanel extends HTMLElement {
     if (!this.shadowRoot) return;
     const config = this._config || { margin: 1, interval: 5, max_age: 20, nodes: [], chargers: [] };
     const roots = config.nodes.filter((node) => node.parent === null);
+    const isOverview = this._view === "overview";
     const tree = this._loading
       ? `<div class="empty-state">${this._text("loading")}</div>`
       : roots.length
         ? roots.map((node) => this._renderNode(node)).join("")
         : `<div class="empty-state">${this._text("noNodes")}</div>`;
     const modal = this._renderSettingsForm() || this._renderNodeForm() || this._renderChargerForm();
+    const content = isOverview
+      ? this._renderOverview(roots)
+      : `
+        <section class="intro"><p>${this._text("intro")}</p></section>
+        <section class="settings-card">
+          <strong>${this._text("settings")}</strong>
+          <button class="text-button" data-action="edit-settings">${this._text("edit")}</button>
+        </section>
+        <div class="top-actions">
+          <button class="primary-button" data-action="add-root"><span aria-hidden="true">＋</span> ${this._text("mainDistribution")}</button>
+        </div>
+        <section class="tree" aria-label="${this._text("title")}">${tree}</section>
+        ${this._saving ? `<div class="message" role="status">${this._text("saving")}</div>` : ""}
+        ${modal}`;
+    const header = `
+      <header class="${isOverview ? "overview-header" : "panel-header"}">
+        <div class="overview-brand">
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="16" cy="7" r="3"></circle><circle cx="7" cy="24" r="3"></circle><circle cx="25" cy="24" r="3"></circle>
+            <path d="M16 10v5M14 15 9 21M18 15l5 6"></path>
+          </svg>
+          <h1>${this._text("title")}</h1>
+        </div>
+        <button class="header-action" data-action="${isOverview ? "open-setup" : "show-overview"}" aria-label="${this._text(isOverview ? "editSetup" : "showOverview")}" title="${this._text(isOverview ? "editSetup" : "showOverview")}">
+          ${isOverview
+            ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path><circle cx="9" cy="6" r="2" fill="var(--card-background-color,#fff)"></circle><circle cx="15" cy="12" r="2" fill="var(--card-background-color,#fff)"></circle><circle cx="8" cy="18" r="2" fill="var(--card-background-color,#fff)"></circle></svg>`
+            : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>`}
+        </button>
+      </header>`;
     this.shadowRoot.innerHTML = `
       <style>
         :host { display:block; min-height:100%; color:var(--primary-text-color); background:var(--primary-background-color); font-family:var(--paper-font-body1_-_font-family,Roboto,Noto,sans-serif); }
@@ -449,6 +570,33 @@ class DynamicLoadManagementPanel extends HTMLElement {
         .settings-card { justify-content:space-between; margin-bottom:18px; }
         .empty-state { padding:28px; border:1px dashed var(--divider-color,#bbb); color:var(--secondary-text-color,#777); text-align:center; }
         .empty-note { color:var(--secondary-text-color,#777); margin:2px 0; font-size:14px; }
+        .overview-card { max-width:760px; margin:0 auto; overflow:hidden; border-radius:26px; background:var(--card-background-color,#fff); border:1px solid var(--divider-color,#e4e6eb); }
+        .overview-header { display:flex; align-items:center; gap:14px; margin:0; padding:24px 28px; border-bottom:1px solid var(--divider-color,#e4e6eb); }
+        .panel-header { display:flex; align-items:center; gap:14px; }
+        .overview-brand { display:flex; align-items:center; gap:14px; flex:1; min-width:0; }
+        .overview-brand svg { width:32px; height:32px; flex:none; color:var(--primary-text-color); }
+        .overview-header h1 { margin:0; font-size:25px; letter-spacing:-.02em; }
+        .header-action { display:grid; place-items:center; width:42px; height:42px; flex:none; border:0; border-radius:50%; color:var(--primary-text-color); background:transparent; }
+        .header-action:hover { background:var(--secondary-background-color,#f3f4f7); }
+        .header-action svg { width:26px; height:26px; }
+        .overview-content { padding:24px 30px 28px; }
+        .overview-node h2 { margin:0 0 14px; font-size:23px; }
+        .overview-node.nested { margin:24px 0 0 8px; padding-left:20px; border-left:2px solid var(--divider-color,#e4e6eb); }
+        .phase-readings { display:flex; flex-direction:column; gap:12px; }
+        .phase-reading { display:grid; grid-template-columns:34px minmax(70px,1fr) minmax(145px,190px); align-items:center; gap:14px; min-height:22px; }
+        .phase-name { color:var(--secondary-text-color,#777); font-size:13px; font-weight:600; }
+        .phase-meter { height:8px; overflow:hidden; border-radius:8px; background:var(--secondary-background-color,#eceef0); }
+        .phase-meter span { display:block; height:100%; border-radius:inherit; background:var(--success-color,#00c853); transition:width .2s ease; }
+        .phase-meter span.near { background:var(--warning-color,#ffc107); }
+        .phase-meter span.over { background:var(--error-color,#db4437); }
+        .phase-value { color:var(--secondary-text-color,#778096); text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .measurement-error { color:var(--error-color,#db4437); font-size:13px; }
+        .overview-children { display:flex; flex-direction:column; gap:14px; }
+        .overview-node > .overview-children { margin-top:22px; }
+        .overview-charger { display:grid; grid-template-columns:24px minmax(100px,1fr) auto; align-items:center; gap:8px; color:var(--secondary-text-color,#778096); }
+        .charger-arrow { font-size:20px; line-height:1; }
+        .overview-charger strong { color:var(--primary-text-color); font-size:17px; }
+        .charger-readings { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 12px; font-variant-numeric:tabular-nums; }
         .overlay { position:fixed; z-index:1000; inset:0; display:grid; place-items:center; padding:20px; background:rgba(0,0,0,.42); }
         .dialog { width:min(650px,100%); max-height:90vh; overflow:auto; padding:26px; border-radius:16px; background:var(--card-background-color,#fff); box-shadow:0 18px 60px rgba(0,0,0,.25); }
         .field { display:flex; flex-direction:column; gap:7px; margin:14px 0; font-weight:500; }
@@ -467,6 +615,16 @@ class DynamicLoadManagementPanel extends HTMLElement {
         .visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
         @media(max-width:650px) {
           .page { padding:20px 14px 40px; }
+          .overview-card { border-radius:19px; }
+          .overview-header { padding:18px 18px; }
+          .overview-header h1 { font-size:21px; }
+          .overview-content { padding:20px 18px 24px; }
+          .overview-node h2 { font-size:20px; }
+          .phase-reading { grid-template-columns:30px minmax(32px,1fr) minmax(125px,145px); gap:8px; }
+          .phase-value { font-size:13px; }
+          .overview-node.nested { margin-left:3px; padding-left:13px; }
+          .overview-charger { grid-template-columns:18px minmax(70px,1fr); gap:6px; }
+          .charger-readings { grid-column:2; justify-content:flex-start; font-size:13px; }
           .distribution-card,.charger-card { align-items:flex-start; padding:13px; gap:10px; }
           .distribution-info { flex-direction:column; align-items:flex-start; gap:5px; }
           .distribution-info span { text-align:left; }
@@ -476,21 +634,10 @@ class DynamicLoadManagementPanel extends HTMLElement {
           .dialog { padding:20px; }
         }
       </style>
-      <main class="page">
-        <header><h1>${this._text("title")}</h1></header>
-        <section class="intro"><p>${this._text("intro")}</p></section>
-        ${this._error ? `<div class="message error" role="alert">${this._escape(this._error)} <button class="text-button" data-action="retry">${this._text("retry")}</button></div>` : ""}
-        ${this._notice ? `<div class="message success" role="status">${this._escape(this._notice)}</div>` : ""}
-        <section class="settings-card">
-          <strong>${this._text("settings")}</strong>
-          <button class="text-button" data-action="edit-settings">${this._text("edit")}</button>
-        </section>
-        <div class="top-actions">
-          <button class="primary-button" data-action="add-root"><span aria-hidden="true">＋</span> ${this._text("mainDistribution")}</button>
-        </div>
-        <section class="tree" aria-label="${this._text("title")}">${tree}</section>
-        ${this._saving ? `<div class="message" role="status">${this._text("saving")}</div>` : ""}
-        ${modal}
+      <main class="page ${isOverview ? "overview-page" : ""}">
+        ${isOverview
+          ? `<section class="overview-card" aria-label="${this._text("title")}">${header}${this._error ? `<div class="message error" role="alert">${this._escape(this._error)} <button class="text-button" data-action="retry">${this._text("retry")}</button></div>` : ""}<div class="overview-content">${content}</div></section>`
+          : `${header}${this._error ? `<div class="message error" role="alert">${this._escape(this._error)} <button class="text-button" data-action="retry">${this._text("retry")}</button></div>` : ""}${this._notice ? `<div class="message success" role="status">${this._escape(this._notice)}</div>` : ""}${content}`}
       </main>`;
   }
 
@@ -514,6 +661,14 @@ class DynamicLoadManagementPanel extends HTMLElement {
     this._notice = "";
     if (action.startsWith("add-") || action.startsWith("edit-") || action === "close-dialog") {
       this._chargerDraft = null;
+    }
+    if (action === "open-setup") {
+      this._view = "editor";
+      this._dialog = null;
+    }
+    if (action === "show-overview") {
+      this._view = "overview";
+      this._dialog = null;
     }
     if (action === "edit-settings") this._dialog = { kind: "settings" };
     if (action === "add-root") this._dialog = { kind: "node" };

@@ -1,5 +1,13 @@
 # Changelog
 
+# V0.1.0
+
+### Added
+
+- Add a live, phase-aware current overview to the Lastmanagement panel, with distribution limits and charger readings in amperes.
+- Refresh displayed values when Home Assistant entity states update; mark unavailable, invalid, and stale measurements explicitly.
+- Keep topology editing accessible from the overview and show measured amperes without estimating power in kW.
+
 # V0.0.12
 
 ### Added
