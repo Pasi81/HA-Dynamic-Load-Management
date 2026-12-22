@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+# V0.2.2
+
+- Use Home Assistant's `last_reported` rather than `last_updated` for measurement freshness. This recognizes periodic reports where a sensor value is unchanged; expose the same timestamps through the controller status sensor because the frontend state object does not contain `last_reported`.
+- Do not synthesize a DLM heartbeat as evidence that a sensor or device is alive. If a device integration does not report unchanged readings, require a genuine device/integration availability signal rather than treating the controller's own activity as sensor liveness.
+
 # V0.2.0
 
 - Add optional hierarchical active-power limits with separate W sensors for each power-limited distribution and its chargers. Subtract valid charger power readings from distribution readings; assume 0 W for invalid charger readings and fail closed on invalid distribution readings.

@@ -272,6 +272,15 @@ class DynamicLoadManagementPanel extends HTMLElement {
       .join(" · ");
   }
 
+  _measurementTimestamp(entityId, state) {
+    const reportState = Object.values(this._hass?.states || {}).find((candidate) =>
+      candidate.attributes?.dlm_measurement === "measurement_reported_at");
+    const reportedAt = reportState?.attributes?.dlm_sensor_last_reported?.[entityId]
+      ?? state.last_reported
+      ?? state.last_updated;
+    return Date.parse(reportedAt);
+  }
+
   _currentReading(entityId, allowNegative = false) {
     const state = this._hass?.states?.[entityId];
     if (!state || ["unknown", "unavailable", "none", ""].includes(state.state)) {
@@ -280,7 +289,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
     if (state.attributes?.unit_of_measurement !== "A") {
       return { value: null, error: "measurementInvalid" };
     }
-    const updatedAt = Date.parse(state.last_updated);
+    const updatedAt = this._measurementTimestamp(entityId, state);
     if (!Number.isFinite(updatedAt) || Date.now() - updatedAt > (this._config.max_age ?? 60) * 1000) {
       return { value: null, error: "measurementStale" };
     }
@@ -299,7 +308,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
     if (state.attributes?.unit_of_measurement !== "W") {
       return { value: null, error: "measurementInvalid" };
     }
-    const updatedAt = Date.parse(state.last_updated);
+    const updatedAt = this._measurementTimestamp(entityId, state);
     if (!Number.isFinite(updatedAt) || Date.now() - updatedAt > (this._config.max_age ?? 60) * 1000) {
       return { value: null, error: "measurementStale" };
     }

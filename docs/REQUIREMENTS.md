@@ -4,6 +4,7 @@
 - Never allocate more than requested; apply phase-specific limits to every ancestor node.
 - Support multiple distributions and chargers, including single- and three-phase configurations.
 - Interface through manufacturer-independent Home Assistant sensors, numbers and switches.
+- Determine measurement freshness from Home Assistant's last state report, including reports where the sensor value is unchanged.
 - Accept signed net-current measurements for electrical distributions (positive import, negative export). Use nonnegative charger-current measurements when valid; conservatively use 0 A and report missing, invalid, or stale charger readings.
 - Optionally enforce hierarchical maximum active power limits using separate distribution and charger watt sensors, alongside phase-current limits.
 - Support direct limited forwarding and separate request/limit outputs.

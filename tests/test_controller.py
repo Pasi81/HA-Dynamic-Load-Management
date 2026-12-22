@@ -61,22 +61,24 @@ class Services:
 def hass():
     now = datetime.now(timezone.utc)
     states = {
-        f"sensor.{phase}": types.SimpleNamespace(state="0", last_updated=now, attributes={"unit_of_measurement": "A"})
+        f"sensor.{phase}": types.SimpleNamespace(
+            state="0", last_updated=now, last_reported=now, attributes={"unit_of_measurement": "A"}
+        )
         for phase in ("l1", "l2", "l3", "car")
     }
     for entity, state in (("switch.car", "off"), ("number.limit", "0"), ("number.request", "0")):
-        states[entity] = types.SimpleNamespace(state=state, last_updated=now, attributes={})
+        states[entity] = types.SimpleNamespace(state=state, last_updated=now, last_reported=now, attributes={})
     for entity in ("sensor.root_power", "sensor.car_power"):
         states[entity] = types.SimpleNamespace(
-            state="0", last_updated=now, attributes={"unit_of_measurement": "W"}
+            state="0", last_updated=now, last_reported=now, attributes={"unit_of_measurement": "W"}
         )
     return types.SimpleNamespace(states=states, services=Services())
 
 
 class ControllerTests(unittest.IsolatedAsyncioTestCase):
-    async def test_default_measurement_age_is_sixty_seconds(self):
+    async def test_unchanged_measurement_is_fresh_when_recently_reported(self):
         instance = hass()
-        instance.states["sensor.l1"].last_updated -= timedelta(seconds=30)
+        instance.states["sensor.l1"].last_updated -= timedelta(minutes=2)
         controller = controller_module.Controller(instance, config())
         controller.requests["car"] = 16
 
@@ -88,6 +90,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
     def test_explicit_measurement_age_remains_configurable(self):
         instance = hass()
         instance.states["sensor.l1"].last_updated -= timedelta(seconds=30)
+        instance.states["sensor.l1"].last_reported -= timedelta(seconds=30)
         topology = config()
         topology["max_age"] = 10
         controller = controller_module.Controller(instance, topology)
@@ -144,6 +147,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
                 instance = hass()
                 if kind == "stale":
                     instance.states["sensor.l1"].last_updated -= timedelta(minutes=2)
+                    instance.states["sensor.l1"].last_reported -= timedelta(minutes=2)
                 else:
                     instance.states["sensor.l1"].attributes["unit_of_measurement"] = "mA"
                 controller = controller_module.Controller(instance, config())
@@ -197,6 +201,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
                 instance = hass()
                 if kind == "stale":
                     instance.states["sensor.car"].last_updated -= timedelta(minutes=2)
+                    instance.states["sensor.car"].last_reported -= timedelta(minutes=2)
                 else:
                     instance.states["sensor.car"].attributes["unit_of_measurement"] = "mA"
                 controller = controller_module.Controller(instance, config())
@@ -273,6 +278,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
                 instance = hass()
                 if kind == "stale":
                     instance.states["sensor.root_power"].last_updated -= timedelta(minutes=2)
+                    instance.states["sensor.root_power"].last_reported -= timedelta(minutes=2)
                 else:
                     instance.states["sensor.root_power"].attributes["unit_of_measurement"] = "kW"
                 controller = controller_module.Controller(instance, power_config())
@@ -283,6 +289,17 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertFalse(controller.healthy)
                 self.assertIsNone(controller.allowed["car"])
+
+    def test_reported_timestamp_map_includes_measurement_entities(self):
+        instance = hass()
+        topology = power_config()
+        controller = controller_module.Controller(instance, topology)
+
+        reported_at = controller.measurement_reported_at()
+
+        self.assertIn("sensor.l1", reported_at)
+        self.assertIn("sensor.root_power", reported_at)
+        self.assertIn("sensor.car_power", reported_at)
 
     async def test_separate_request_updates_when_limit_unchanged(self):
         instance = hass()

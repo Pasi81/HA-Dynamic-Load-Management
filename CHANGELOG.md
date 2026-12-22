@@ -1,5 +1,11 @@
 # Changelog
 
+# V0.2.2
+
+### Fixed
+
+- Base sensor freshness on Home Assistant's last state report, so unchanged-but-reported measurements stay usable; expose those timestamps to the panel to keep its stale warnings consistent with the controller.
+
 # V0.2.1
 
 ### Fixed

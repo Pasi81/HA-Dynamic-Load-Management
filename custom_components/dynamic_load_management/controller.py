@@ -142,11 +142,35 @@ class Controller:
         for entity in self.entities:
             entity.async_write_ha_state()
 
+    def measurement_reported_at(self):
+        """Return last-report timestamps for configured measurement entities."""
+        entity_ids = set()
+        for node in self.config["nodes"]:
+            entity_ids.update(node["sensors"].values())
+            if node.get("power_sensor"):
+                entity_ids.add(node["power_sensor"])
+        for charger in self.config["chargers"]:
+            entity_ids.update(charger["sensors"].values())
+            if charger.get("power_sensor"):
+                entity_ids.add(charger["power_sensor"])
+
+        reported_at = {}
+        for entity_id in entity_ids:
+            state = self.hass.states.get(entity_id)
+            if state is not None:
+                timestamp = getattr(state, "last_reported", None) or state.last_updated
+                reported_at[entity_id] = timestamp.isoformat()
+        return reported_at
+
+    @staticmethod
+    def _last_reported(state):
+        return getattr(state, "last_reported", None) or state.last_updated
+
     def read(self, entity_id, allow_negative=False):
         state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unknown", "unavailable", "none", ""):
             raise ValueError("Missing or unavailable sensor: " + entity_id)
-        age = (dt_util.utcnow() - state.last_updated).total_seconds()
+        age = (dt_util.utcnow() - self._last_reported(state)).total_seconds()
         if age > self.config.get("max_age", 60):
             raise ValueError("Stale sensor: " + entity_id)
         if state.attributes.get("unit_of_measurement") != "A":
@@ -160,7 +184,7 @@ class Controller:
         state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unknown", "unavailable", "none", ""):
             raise ValueError("Missing or unavailable power sensor: " + entity_id)
-        age = (dt_util.utcnow() - state.last_updated).total_seconds()
+        age = (dt_util.utcnow() - self._last_reported(state)).total_seconds()
         if age > self.config.get("max_age", 60):
             raise ValueError("Stale power sensor: " + entity_id)
         if state.attributes.get("unit_of_measurement") != "W":

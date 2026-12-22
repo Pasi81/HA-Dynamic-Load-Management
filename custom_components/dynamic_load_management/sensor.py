@@ -48,3 +48,10 @@ class StatusSensor(SensorEntity):
     @property
     def native_value(self):
         return self.controller.status[:255]
+
+    @property
+    def extra_state_attributes(self):
+        return {
+            "dlm_measurement": "measurement_reported_at",
+            "dlm_sensor_last_reported": self.controller.measurement_reported_at(),
+        }

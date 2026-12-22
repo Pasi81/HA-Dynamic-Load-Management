@@ -142,6 +142,16 @@ class PanelRegistrationTests(unittest.TestCase):
         self.assertIn('calculatedMaxCurrent: "Berechneter Maximalstrom"', javascript_source)
         self.assertIn("this._escape(allowedValue)", javascript_source)
 
+    def test_panel_uses_controller_report_timestamps_for_sensor_freshness(self):
+        javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
+        sensor_source = (ROOT / "sensor.py").read_text(encoding="utf-8")
+
+        self.assertIn('"dlm_measurement": "measurement_reported_at"', sensor_source)
+        self.assertIn('"dlm_sensor_last_reported": self.controller.measurement_reported_at()', sensor_source)
+        self.assertIn("_measurementTimestamp(entityId, state)", javascript_source)
+        self.assertIn("dlm_sensor_last_reported", javascript_source)
+        self.assertIn("state.last_reported", javascript_source)
+
     def test_panel_exposes_separate_power_sensor_fields(self):
         javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
 
