@@ -131,6 +131,7 @@ class Controller:
         self.config = validate(config)
         self.requests = {charger["id"]: 0 for charger in config["chargers"]}
         self.allowed = {charger["id"]: None for charger in config["chargers"]}
+        self.applied_targets = None
         self.forwarded_requests = {}
         self.healthy = False
         self.status = "Not evaluated"
@@ -250,7 +251,7 @@ class Controller:
                 failed.append(charger["id"])
                 _LOGGER.exception("Cannot stop charger %s", charger["id"])
         # A service call is not a physical acknowledgement.
-        self.allowed = {charger["id"]: None for charger in self.config["chargers"]}
+        self.applied_targets = None
         self.forwarded_requests = {}
         if failed:
             raise RuntimeError("Cannot stop chargers: " + ", ".join(failed))
@@ -291,6 +292,7 @@ class Controller:
             self.closed = True
             self.healthy = False
             self.status = "Stopped"
+            self.allowed = {charger["id"]: None for charger in self.config["chargers"]}
             try:
                 await self.stop_all()
             except Exception as error:
@@ -302,6 +304,7 @@ class Controller:
         async with self.lock:
             if self.closed:
                 return
+            self.allowed = {charger["id"]: None for charger in self.config["chargers"]}
             try:
                 requests = self.requests.copy()
                 nodes = [
@@ -321,6 +324,11 @@ class Controller:
                 parents = {node["id"]: node.get("parent") for node in self.config["nodes"]}
                 for charger in self.config["chargers"]:
                     actual, assumed_zero = self.read_charger_measurements(charger)
+                    allocation_request = (
+                        charger.get("max_amp", 16)
+                        if charger["mode"] == "separate_limit"
+                        else requests[charger["id"]]
+                    )
                     power_node = charger["node"]
                     while power_node is not None and power_node not in power_limited_nodes:
                         power_node = parents[power_node]
@@ -338,7 +346,7 @@ class Controller:
                             charger["id"],
                             charger["node"],
                             tuple(charger["phases"]),
-                            requests[charger["id"]],
+                            allocation_request,
                             actual,
                             charger.get("min_amp", 6),
                             charger.get("max_amp", 16),
@@ -350,19 +358,22 @@ class Controller:
                 forwarded = {
                     charger["id"]: min(requests[charger["id"]], charger.get("max_amp", 16))
                     for charger in self.config["chargers"]
-                    if charger["mode"] == "separate_limit" and targets[charger["id"]] > 0
+                    if charger["mode"] == "separate_limit"
                 }
-                if targets != self.allowed or forwarded != self.forwarded_requests:
+                self.allowed = targets
+                if targets != self.applied_targets or forwarded != self.forwarded_requests:
                     await self.stop_all()
                     for charger in self.config["chargers"]:
                         target = targets[charger["id"]]
-                        if target <= 0:
-                            continue
                         if charger["mode"] == "separate_limit":
                             await self.command(charger["requested_output"], forwarded[charger["id"]])
-                        await self.command(charger["output"], target)
-                        await self.command(charger["enable"], True)
-                self.allowed = targets
+                            await self.command(charger["output"], target)
+                            if forwarded[charger["id"]] > 0 and target > 0:
+                                await self.command(charger["enable"], True)
+                        elif target > 0:
+                            await self.command(charger["output"], target)
+                            await self.command(charger["enable"], True)
+                self.applied_targets = targets
                 self.forwarded_requests = forwarded
                 self.healthy = True
                 self.status = "Running"

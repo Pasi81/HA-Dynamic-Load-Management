@@ -107,7 +107,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call[1] for call in instance.services.calls], ["turn_off", "set_value", "turn_on"])
         self.assertEqual(instance.services.calls[1][2]["value"], 9)
 
-    async def test_failed_stop_does_not_enable_and_result_is_unknown(self):
+    async def test_failed_stop_does_not_enable_but_keeps_calculated_limit(self):
         instance = hass()
         instance.services.fail_stop = True
         controller = controller_module.Controller(instance, config())
@@ -115,7 +115,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("dlm_test.controller", level="ERROR"):
             await controller.run()
         self.assertFalse(controller.healthy)
-        self.assertIsNone(controller.allowed["car"])
+        self.assertEqual(controller.allowed["car"], 9)
         self.assertNotIn("turn_on", [call[1] for call in instance.services.calls])
         self.assertIn(
             ("number", "set_value", {"entity_id": "number.limit", "value": 6}),
@@ -212,6 +212,25 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertTrue(controller.healthy)
                 self.assertEqual(controller.allowed, {"car": 9})
+
+    async def test_separate_limit_can_exceed_zero_request_without_enabling_charger(self):
+        instance = hass()
+        controller = controller_module.Controller(instance, config("separate_limit"))
+
+        await controller.run()
+
+        self.assertTrue(controller.healthy)
+        self.assertEqual(controller.requests["car"], 0)
+        self.assertEqual(controller.allowed["car"], 9)
+        self.assertIn(
+            ("number", "set_value", {"entity_id": "number.request", "value": 0}),
+            [(domain, service, data) for domain, service, data in instance.services.calls],
+        )
+        self.assertIn(
+            ("number", "set_value", {"entity_id": "number.limit", "value": 9}),
+            [(domain, service, data) for domain, service, data in instance.services.calls],
+        )
+        self.assertNotIn("turn_on", [call[1] for call in instance.services.calls])
 
     async def test_unavailable_output_fails_without_enabling(self):
         instance = hass()

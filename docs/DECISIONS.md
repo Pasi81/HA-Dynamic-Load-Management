@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+# V0.2.3
+
+- In `separate_limit` mode, compute the independent ceiling from available headroom and `max_amp`, not from the current request. Continue forwarding the request unchanged (capped by `max_amp`) and do not enable a charger for a zero request.
+- Keep calculation output distinct from actuator application status. Valid sensor data can produce a known ceiling even when configured output entities are missing or a stop command fails; status remains in error and actuator targets are retried.
+
 # V0.2.2
 
 - Use Home Assistant's `last_reported` rather than `last_updated` for measurement freshness. This recognizes periodic reports where a sensor value is unchanged; expose the same timestamps through the controller status sensor because the frontend state object does not contain `last_reported`.

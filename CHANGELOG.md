@@ -1,5 +1,12 @@
 # Changelog
 
+# V0.2.3
+
+### Fixed
+
+- Calculate `separate_limit` ceilings independently of the external request while keeping the request output unchanged and reserving shared phase/power headroom by priority.
+- Preserve calculated ceilings when actuator commands fail; report the actuator error separately and retry unapplied targets.
+
 # V0.2.2
 
 ### Fixed

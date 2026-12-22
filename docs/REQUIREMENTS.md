@@ -1,7 +1,7 @@
 # Requirements
 
 - Receive charging requests from external applications and keep them separate from allocated currents.
-- Never allocate more than requested; apply phase-specific limits to every ancestor node.
+- Never forward a charging request above the external request; in separate-limit mode, allow the independent current ceiling to exceed the request while keeping the request unchanged and allocating shared headroom safely.
 - Support multiple distributions and chargers, including single- and three-phase configurations.
 - Interface through manufacturer-independent Home Assistant sensors, numbers and switches.
 - Determine measurement freshness from Home Assistant's last state report, including reports where the sensor value is unchanged.
