@@ -1,5 +1,11 @@
 # Changelog
 
+# V0.2.1
+
+### Fixed
+
+- Show setup validation errors inside the open dialog instead of behind its overlay, and translate power-sensor validation messages in German.
+
 # V0.2.0
 
 ### Added

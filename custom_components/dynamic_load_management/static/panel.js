@@ -99,6 +99,9 @@ class DynamicLoadManagementPanel extends HTMLElement {
       deleteNodeConfirm: "Stromverteilung wirklich entfernen?",
       deleteChargerConfirm: "Ladestation wirklich entfernen?",
       duplicateName: "Dieser Name wird bereits verwendet.",
+      powerSensorRequired: "Für eine Leistungsgrenze ist ein Wirkleistungssensor der Verteilung erforderlich.",
+      chargerPowerSensorsRequired: "Für jede Wallbox unter einer Leistungsgrenze ist ein eigener Wirkleistungssensor erforderlich.",
+      duplicatePowerSensor: "Jeder Wirkleistungssensor darf nur einmal verwendet werden.",
       noPhase: "Wählen Sie mindestens einen Außenleiter aus.",
       invalidRange: "Der Mindestladestrom darf den maximalen Ladestrom nicht überschreiten.",
       settingsSaved: "Einstellungen gespeichert.",
@@ -166,6 +169,9 @@ class DynamicLoadManagementPanel extends HTMLElement {
       deleteNodeConfirm: "Remove this electrical distribution?",
       deleteChargerConfirm: "Remove this charging station?",
       duplicateName: "This name is already in use.",
+      powerSensorRequired: "A power measurement sensor is required for a distribution power limit.",
+      chargerPowerSensorsRequired: "Every charger below a power-limited distribution needs its own power sensor.",
+      duplicatePowerSensor: "Each power sensor can only be used once.",
       noPhase: "Select at least one phase.",
       invalidRange: "The minimum charging current cannot be greater than the maximum.",
       settingsSaved: "Settings saved.",
@@ -178,6 +184,23 @@ class DynamicLoadManagementPanel extends HTMLElement {
 
   _isGerman() {
     return (this._hass?.language || "").toLowerCase().startsWith("de");
+  }
+
+  _displayError(error) {
+    const message = error?.message || String(error);
+    if (!this._isGerman()) return message;
+    const translations = {
+      "A power sensor is required for a maximum power limit": "powerSensorRequired",
+      "A power sensor is required for chargers under a maximum power limit": "chargerPowerSensorsRequired",
+      "Duplicate power sensor": "duplicatePowerSensor",
+    };
+    return translations[message] ? this._text(translations[message]) : message;
+  }
+
+  _dialogError() {
+    return this._error
+      ? `<div class="message error" role="alert">${this._escape(this._error)}</div>`
+      : "";
   }
 
   async _load() {
@@ -195,7 +218,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       this._render();
     } catch (error) {
       this._loading = false;
-      this._error = error?.message || this._text("loadError");
+      this._error = this._displayError(error) || this._text("loadError");
       this._render();
     }
   }
@@ -446,6 +469,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       <div class="overlay">
         <form class="dialog" data-form="settings">
           <h2>${this._text("settings")}</h2>
+          ${this._dialogError()}
           ${this._numberField("margin", this._text("reserve"), this._config.margin, 0, 0.1)}
           ${this._numberField("interval", this._text("interval"), this._config.interval, 1, 1)}
           ${this._numberField("max_age", this._text("maxAge"), this._config.max_age, 1, 1)}
@@ -499,6 +523,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       <div class="overlay">
         <form class="dialog" data-form="node">
           <h2>${current ? this._text("edit") : this._text(parentId ? "childDistribution" : "mainDistribution")}</h2>
+          ${this._dialogError()}
           <label class="field">${this._text("nodeName")}<input name="id" value="${this._escape(current?.id || "")}" ${current ? "readonly" : ""} required></label>
           <label class="field">${this._text("displayName")}<input name="display_name" value="${this._escape(this._displayLabel(current || { id: "" }))}"></label>
           <p class="help">${this._text("displayNameHelp")}</p>
@@ -546,6 +571,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       <div class="overlay">
         <form class="dialog" data-form="charger">
           <h2>${current ? this._text("edit") : this._text("charger")}</h2>
+          ${this._dialogError()}
           <label class="field">${this._text("chargerName")}<input name="id" value="${this._escape(formValues.id || current?.id || "")}" ${current ? "readonly" : ""} required></label>
           <label class="field">${this._text("displayName")}<input name="display_name" value="${this._escape(formValues.display_name !== undefined ? formValues.display_name : this._displayLabel(current || { id: "" }))}"></label>
           <p class="help">${this._text("displayNameHelp")}</p>
@@ -734,7 +760,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       <main class="page ${isOverview ? "overview-page" : ""}">
         ${isOverview
           ? `<section class="overview-card" aria-label="${this._text("title")}">${header}${this._error ? `<div class="message error" role="alert">${this._escape(this._error)} <button class="text-button" data-action="retry">${this._text("retry")}</button></div>` : ""}<div class="overview-content">${content}</div></section>`
-          : `${header}${this._error ? `<div class="message error" role="alert">${this._escape(this._error)} <button class="text-button" data-action="retry">${this._text("retry")}</button></div>` : ""}${this._notice ? `<div class="message success" role="status">${this._escape(this._notice)}</div>` : ""}${content}`}
+          : `${header}${!this._dialog && this._error ? `<div class="message error" role="alert">${this._escape(this._error)} <button class="text-button" data-action="retry">${this._text("retry")}</button></div>` : ""}${this._notice ? `<div class="message success" role="status">${this._escape(this._notice)}</div>` : ""}${content}`}
       </main>`;
   }
 
@@ -848,7 +874,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
         await this._persist(next);
       }
     } catch (error) {
-      this._error = error?.message || String(error);
+      this._error = this._displayError(error);
       this._saving = false;
       this._render();
     }
@@ -892,7 +918,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       this._render();
     } catch (error) {
       this._saving = false;
-      this._error = error?.message || String(error);
+      this._error = this._displayError(error);
       this._render();
     }
   }

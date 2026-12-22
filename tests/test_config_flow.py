@@ -150,6 +150,20 @@ class PanelRegistrationTests(unittest.TestCase):
         self.assertIn('this._numberField("max_power_w", this._text("maximumPower")', javascript_source)
         self.assertIn("unit_of_measurement !== \"W\"", javascript_source)
 
+    def test_save_errors_are_shown_inside_modal_and_power_errors_are_translated(self):
+        javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
+
+        self.assertEqual(javascript_source.count("${this._dialogError()}"), 3)
+        self.assertIn("!this._dialog && this._error", javascript_source)
+        self.assertIn(
+            '"A power sensor is required for a maximum power limit": "powerSensorRequired"',
+            javascript_source,
+        )
+        self.assertIn(
+            'powerSensorRequired: "Für eine Leistungsgrenze ist ein Wirkleistungssensor der Verteilung erforderlich."',
+            javascript_source,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
