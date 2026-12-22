@@ -4,7 +4,7 @@
 - Never allocate more than requested; apply phase-specific limits to every ancestor node.
 - Support multiple distributions and chargers, including single- and three-phase configurations.
 - Interface through manufacturer-independent Home Assistant sensors, numbers and switches.
-- Accept signed net-current measurements for electrical distributions (positive import, negative export), while requiring nonnegative charger-current measurements.
+- Accept signed net-current measurements for electrical distributions (positive import, negative export). Use nonnegative charger-current measurements when valid; conservatively use 0 A and report missing, invalid, or stale charger readings.
 - Support direct limited forwarding and separate request/limit outputs.
 - Display the complete topology in a custom Home Assistant panel and allow reopening it at any time to edit or extend the topology in place.
 - Show live per-phase current measurements against configured limits in the panel, and clearly identify unavailable, invalid, or stale readings.
@@ -12,6 +12,6 @@
 - Do not estimate electrical power from current readings when no power measurement is configured.
 - Allow users to edit distribution and charger display names without changing stable internal IDs or Home Assistant entity IDs.
 - Allow entity IDs in setup fields to be typed or pasted, with autocomplete suggestions filtered by entity domain.
-- Reject invalid or unavailable measurements and attempt to stop chargers on errors.
+- Reject invalid or unavailable distribution measurements and attempt to stop chargers on errors.
 - On controller errors, attempt the configured minimum-current output only when it does not exceed the current external request; otherwise do not send a positive fallback.
 - Explicitly document safety limitations and do not replace independent electrical protection.

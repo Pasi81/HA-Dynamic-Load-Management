@@ -1,5 +1,11 @@
 # Changelog
 
+# V0.1.6
+
+### Changed
+
+- Continue calculating charger limits when a charger current sensor is unavailable, invalid, or stale by conservatively treating that measured current as 0 A. Distribution measurements remain mandatory; log and expose the fallback in controller status.
+
 # V0.1.5
 
 ### Changed

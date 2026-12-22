@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+# V0.1.6
+
+- Treat a missing, invalid, or stale charger-current reading as 0 A for allocation and report the fallback in logs and controller status. With valid upstream distribution measurements, this retains the complete measured node load as base load and is conservative; distribution reading errors remain fail-closed.
+
 # V0.1.5
 
 - On controller errors, best-effort set each charger's current output to `min_amp` only when `min_amp` does not exceed the current request. Never send a positive fallback above the request; keep the calculated result unknown and report fallback failures because service calls do not confirm physical current.

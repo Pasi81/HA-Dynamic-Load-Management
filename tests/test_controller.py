@@ -131,7 +131,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(kind=kind):
                 instance = hass()
                 if kind == "stale":
-                    instance.states["sensor.l1"].last_updated -= timedelta(minutes=1)
+                    instance.states["sensor.l1"].last_updated -= timedelta(minutes=2)
                 else:
                     instance.states["sensor.l1"].attributes["unit_of_measurement"] = "mA"
                 controller = controller_module.Controller(instance, config())
@@ -151,16 +151,50 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(controller.healthy)
         self.assertEqual(controller.allowed, {"car": 10})
 
-    async def test_negative_charger_current_stops(self):
+    async def test_negative_charger_current_uses_conservative_zero(self):
         instance = hass()
         instance.states["sensor.car"].state = "-0.5"
         controller = controller_module.Controller(instance, config())
+        controller.requests["car"] = 16
 
-        with self.assertLogs("dlm_test.controller", level="ERROR"):
+        with self.assertLogs("dlm_test.controller", level="WARNING"):
             await controller.run()
 
-        self.assertFalse(controller.healthy)
-        self.assertEqual(instance.services.calls[0][1], "turn_off")
+        self.assertTrue(controller.healthy)
+        self.assertEqual(controller.allowed, {"car": 9})
+        self.assertIn("0 A assumed for charger sensors: car (L1)", controller.status)
+
+    async def test_unavailable_charger_measurement_still_calculates_maximum(self):
+        instance = hass()
+        instance.states["sensor.car"].state = "unavailable"
+        topology = config()
+        topology["nodes"][0]["limits"] = dict.fromkeys(("l1", "l2", "l3"), 32)
+        controller = controller_module.Controller(instance, topology)
+        controller.requests["car"] = 16
+
+        with self.assertLogs("dlm_test.controller", level="WARNING"):
+            await controller.run()
+
+        self.assertTrue(controller.healthy)
+        self.assertEqual(controller.allowed, {"car": 16})
+        self.assertIn("0 A assumed for charger sensors: car (L1)", controller.status)
+
+    async def test_stale_or_wrong_unit_charger_measurements_use_conservative_zero(self):
+        for kind in ("stale", "unit"):
+            with self.subTest(kind=kind):
+                instance = hass()
+                if kind == "stale":
+                    instance.states["sensor.car"].last_updated -= timedelta(minutes=2)
+                else:
+                    instance.states["sensor.car"].attributes["unit_of_measurement"] = "mA"
+                controller = controller_module.Controller(instance, config())
+                controller.requests["car"] = 16
+
+                with self.assertLogs("dlm_test.controller", level="WARNING"):
+                    await controller.run()
+
+                self.assertTrue(controller.healthy)
+                self.assertEqual(controller.allowed, {"car": 9})
 
     async def test_unavailable_output_fails_without_enabling(self):
         instance = hass()

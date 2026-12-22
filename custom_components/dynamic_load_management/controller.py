@@ -124,6 +124,24 @@ class Controller:
             raise ValueError("Invalid sensor: " + entity_id)
         return value
 
+    def read_charger_measurements(self, charger):
+        """Use zero for unusable charger readings so node load is not understated."""
+        measurements = {}
+        assumed_zero = []
+        for phase, entity_id in charger["sensors"].items():
+            try:
+                measurements[phase] = self.read(entity_id)
+            except ValueError as error:
+                measurements[phase] = 0
+                assumed_zero.append(phase)
+                _LOGGER.warning(
+                    "Cannot use charger measurement %s for %s (%s); assuming 0 A conservatively",
+                    entity_id,
+                    charger["id"],
+                    error,
+                )
+        return measurements, assumed_zero
+
     async def command(self, entity_id, value):
         state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unknown", "unavailable", "none", ""):
@@ -205,13 +223,26 @@ class Controller:
                          {phase: self.read(entity, allow_negative=True) for phase, entity in node["sensors"].items()})
                     for node in self.config["nodes"]
                 ]
-                chargers = [
-                    Charger(charger["id"], charger["node"], tuple(charger["phases"]),
+                chargers = []
+                measurement_fallbacks = []
+                for charger in self.config["chargers"]:
+                    actual, assumed_zero = self.read_charger_measurements(charger)
+                    if assumed_zero:
+                        measurement_fallbacks.append(
+                            charger["id"] + " (" + ", ".join(phase.upper() for phase in assumed_zero) + ")"
+                        )
+                    chargers.append(
+                        Charger(
+                            charger["id"],
+                            charger["node"],
+                            tuple(charger["phases"]),
                             requests[charger["id"]],
-                            {phase: self.read(entity) for phase, entity in charger["sensors"].items()},
-                            charger.get("min_amp", 6), charger.get("max_amp", 16), charger.get("priority", 1))
-                    for charger in self.config["chargers"]
-                ]
+                            actual,
+                            charger.get("min_amp", 6),
+                            charger.get("max_amp", 16),
+                            charger.get("priority", 1),
+                        )
+                    )
                 targets = allocate(nodes, chargers, self.config.get("margin", 1))
                 forwarded = {
                     charger["id"]: min(requests[charger["id"]], charger.get("max_amp", 16))
@@ -232,6 +263,8 @@ class Controller:
                 self.forwarded_requests = forwarded
                 self.healthy = True
                 self.status = "Running"
+                if measurement_fallbacks:
+                    self.status += "; 0 A assumed for charger sensors: " + "; ".join(measurement_fallbacks)
             except Exception as error:
                 self.healthy = False
                 self.status = "ERROR: " + str(error)
