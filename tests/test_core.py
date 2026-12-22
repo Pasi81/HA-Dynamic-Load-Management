@@ -14,12 +14,18 @@ spec.loader.exec_module(core)
 PHASES = ("l1", "l2", "l3")
 
 
-def node(id="root", parent=None, limit=32, measured=0):
-    return core.Node(id, parent, dict.fromkeys(PHASES, limit), dict.fromkeys(PHASES, measured))
+def node(id="root", parent=None, limit=32, measured=0, max_power_w=None, measured_power_w=None):
+    return core.Node(
+        id, parent, dict.fromkeys(PHASES, limit), dict.fromkeys(PHASES, measured),
+        max_power_w, measured_power_w,
+    )
 
 
-def charger(id="one", node_id="root", phases=PHASES, request=16, actual=0, priority=1):
-    return core.Charger(id, node_id, phases, request, dict.fromkeys(phases, actual), priority=priority)
+def charger(id="one", node_id="root", phases=PHASES, request=16, actual=0, priority=1, actual_power_w=0):
+    return core.Charger(
+        id, node_id, phases, request, dict.fromkeys(phases, actual),
+        priority=priority, actual_power_w=actual_power_w,
+    )
 
 
 class AllocationTests(unittest.TestCase):
@@ -61,6 +67,57 @@ class AllocationTests(unittest.TestCase):
     def test_negative_charger_current_is_rejected(self):
         with self.assertRaises(ValueError):
             core.allocate([node()], [charger(actual=-1)])
+
+    def test_power_limit_caps_current_using_phase_count(self):
+        result = core.allocate(
+            [node(limit=32, max_power_w=4000, measured_power_w=1000)],
+            [charger(phases=("l1",), request=16)],
+            margin=0,
+        )
+        self.assertEqual(result, {"one": 13})
+
+    def test_three_phase_sixteen_amp_nominal_power_is_11040_watts(self):
+        result = core.allocate(
+            [node(limit=32, max_power_w=11040, measured_power_w=0)],
+            [charger(request=16)],
+            margin=0,
+        )
+        self.assertEqual(result, {"one": 16})
+
+    def test_measured_charger_power_is_removed_from_distribution_load(self):
+        result = core.allocate(
+            [node(limit=32, max_power_w=4000, measured_power_w=3500)],
+            [charger(phases=("l1",), request=16, actual_power_w=3000)],
+            margin=0,
+        )
+        self.assertEqual(result, {"one": 15})
+
+    def test_ancestor_power_limit_caps_descendant_chargers(self):
+        root = node(max_power_w=5000, measured_power_w=3000)
+        branch = node("branch", "root")
+        result = core.allocate(
+            [root, branch],
+            [charger(node_id="branch", phases=("l1",), request=16)],
+            margin=0,
+        )
+        self.assertEqual(result, {"one": 8})
+
+    def test_invalid_power_measurements_and_limits_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "power"):
+            core.allocate(
+                [node(max_power_w=4000, measured_power_w=None)],
+                [charger()],
+            )
+        with self.assertRaisesRegex(ValueError, "power"):
+            core.allocate(
+                [node(max_power_w=float("nan"), measured_power_w=0)],
+                [charger()],
+            )
+        with self.assertRaisesRegex(ValueError, "power"):
+            core.allocate(
+                [node()],
+                [charger(actual_power_w=-1)],
+            )
 
 
 if __name__ == "__main__":

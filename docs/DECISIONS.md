@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+# V0.2.0
+
+- Add optional hierarchical active-power limits with separate W sensors for each power-limited distribution and its chargers. Subtract valid charger power readings from distribution readings; assume 0 W for invalid charger readings and fail closed on invalid distribution readings.
+- Convert a requested ampere target to a nominal watt budget at 230 V per configured active phase, matching evcc's current-to-power model. Treat this as a control estimate, not a physical guarantee; keep existing phase-current limits and document the limitation.
+
 # V0.1.6
 
 - Treat a missing, invalid, or stale charger-current reading as 0 A for allocation and report the fallback in logs and controller status. With valid upstream distribution measurements, this retains the complete measured node load as base load and is conservative; distribution reading errors remain fail-closed.

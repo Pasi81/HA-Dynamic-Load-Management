@@ -115,7 +115,7 @@ class PanelRegistrationTests(unittest.TestCase):
             ROOT / "static" / "panel.js"
         ).read_text(encoding="utf-8")
         entity_field = re.search(
-            r"  _entityField\(name, label, domain, selected\) \{(.+?)\n  \}",
+            r"  _entityField\(name, label, domain, selected, required = true\) \{(.+?)\n  \}",
             javascript_source,
             re.DOTALL,
         )
@@ -141,6 +141,14 @@ class PanelRegistrationTests(unittest.TestCase):
         self.assertIn("_calculatedMaxCurrent(charger)", javascript_source)
         self.assertIn('calculatedMaxCurrent: "Berechneter Maximalstrom"', javascript_source)
         self.assertIn("this._escape(allowedValue)", javascript_source)
+
+    def test_panel_exposes_separate_power_sensor_fields(self):
+        javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
+
+        self.assertIn('this._entityField("power_sensor", this._text("powerSensor")', javascript_source)
+        self.assertIn('this._entityField("power_sensor", this._text("chargerPowerSensor")', javascript_source)
+        self.assertIn('this._numberField("max_power_w", this._text("maximumPower")', javascript_source)
+        self.assertIn("unit_of_measurement !== \"W\"", javascript_source)
 
 
 if __name__ == "__main__":

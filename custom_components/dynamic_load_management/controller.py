@@ -18,6 +18,7 @@ def validate(config):
     if not isinstance(nodes, list) or not nodes or not isinstance(chargers, list):
         raise ValueError("At least one node and a charger list are required")
     parents = {}
+    power_sensors = set()
     for node in nodes:
         if not isinstance(node, dict):
             raise ValueError("Invalid node")
@@ -36,6 +37,20 @@ def validate(config):
         ):
             raise ValueError("Invalid phase limits")
         _validate_sensors(sensors, PHASES)
+        max_power = node.get("max_power_w")
+        power_sensor = node.get("power_sensor")
+        if max_power is not None and (not finite_number(max_power) or max_power <= 0):
+            raise ValueError("Invalid maximum power")
+        if power_sensor is not None and (
+            not isinstance(power_sensor, str) or not power_sensor.startswith("sensor.") or len(power_sensor) <= 7
+        ):
+            raise ValueError("Invalid power sensor")
+        if power_sensor is not None and power_sensor in power_sensors:
+            raise ValueError("Duplicate power sensor")
+        if power_sensor is not None:
+            power_sensors.add(power_sensor)
+        if max_power is not None and power_sensor is None:
+            raise ValueError("A power sensor is required for a maximum power limit")
     for node_id in parents:
         visited = set()
         current = node_id
@@ -45,6 +60,9 @@ def validate(config):
             visited.add(current)
             current = parents[current]
 
+    power_limited_nodes = {
+        node["id"] for node in nodes if node.get("max_power_w") is not None
+    }
     charger_ids, outputs = set(), set()
     for charger in chargers:
         if not isinstance(charger, dict):
@@ -61,6 +79,20 @@ def validate(config):
         if len(set(phases)) != len(phases) or not set(phases) <= set(PHASES):
             raise ValueError("Invalid charger phases")
         _validate_sensors(charger["sensors"], phases)
+        power_sensor = charger.get("power_sensor")
+        if power_sensor is not None and (
+            not isinstance(power_sensor, str) or not power_sensor.startswith("sensor.") or len(power_sensor) <= 7
+        ):
+            raise ValueError("Invalid charger power sensor")
+        if power_sensor is not None and power_sensor in power_sensors:
+            raise ValueError("Duplicate power sensor")
+        if power_sensor is not None:
+            power_sensors.add(power_sensor)
+        current_node = charger["node"]
+        while current_node is not None and current_node not in power_limited_nodes:
+            current_node = parents[current_node]
+        if current_node is not None and power_sensor is None:
+            raise ValueError("A power sensor is required for chargers under a maximum power limit")
         if charger.get("mode") not in ("forward", "separate_limit"):
             raise ValueError("Invalid output mode")
         configured = [(charger["output"], "number"), (charger["enable"], "switch")]
@@ -124,6 +156,20 @@ class Controller:
             raise ValueError("Invalid sensor: " + entity_id)
         return value
 
+    def read_power(self, entity_id, allow_negative=False):
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("unknown", "unavailable", "none", ""):
+            raise ValueError("Missing or unavailable power sensor: " + entity_id)
+        age = (dt_util.utcnow() - state.last_updated).total_seconds()
+        if age > self.config.get("max_age", 60):
+            raise ValueError("Stale power sensor: " + entity_id)
+        if state.attributes.get("unit_of_measurement") != "W":
+            raise ValueError("Power sensor must report watts: " + entity_id)
+        value = float(state.state)
+        if not finite_number(value) or (value < 0 and not allow_negative):
+            raise ValueError("Invalid power sensor: " + entity_id)
+        return value
+
     def read_charger_measurements(self, charger):
         """Use zero for unusable charger readings so node load is not understated."""
         measurements = {}
@@ -141,6 +187,22 @@ class Controller:
                     error,
                 )
         return measurements, assumed_zero
+
+    def read_charger_power(self, charger):
+        """Use zero for unusable charger power so node load is not understated."""
+        entity_id = charger.get("power_sensor")
+        if entity_id is None:
+            return 0, None
+        try:
+            return self.read_power(entity_id), None
+        except ValueError as error:
+            _LOGGER.warning(
+                "Cannot use charger power measurement %s for %s (%s); assuming 0 W conservatively",
+                entity_id,
+                charger["id"],
+                error,
+            )
+            return 0, str(error)
 
     async def command(self, entity_id, value):
         state = self.hass.states.get(entity_id)
@@ -220,13 +282,29 @@ class Controller:
                 requests = self.requests.copy()
                 nodes = [
                     Node(node["id"], node.get("parent"), node["limits"],
-                         {phase: self.read(entity, allow_negative=True) for phase, entity in node["sensors"].items()})
+                         {phase: self.read(entity, allow_negative=True) for phase, entity in node["sensors"].items()},
+                         node.get("max_power_w"),
+                         self.read_power(node["power_sensor"], allow_negative=True)
+                         if node.get("max_power_w") is not None else None)
                     for node in self.config["nodes"]
                 ]
                 chargers = []
                 measurement_fallbacks = []
+                power_fallbacks = []
+                power_limited_nodes = {
+                    node["id"] for node in self.config["nodes"] if node.get("max_power_w") is not None
+                }
+                parents = {node["id"]: node.get("parent") for node in self.config["nodes"]}
                 for charger in self.config["chargers"]:
                     actual, assumed_zero = self.read_charger_measurements(charger)
+                    power_node = charger["node"]
+                    while power_node is not None and power_node not in power_limited_nodes:
+                        power_node = parents[power_node]
+                    actual_power = 0
+                    if power_node is not None:
+                        actual_power, power_error = self.read_charger_power(charger)
+                        if power_error:
+                            power_fallbacks.append(charger["id"])
                     if assumed_zero:
                         measurement_fallbacks.append(
                             charger["id"] + " (" + ", ".join(phase.upper() for phase in assumed_zero) + ")"
@@ -241,6 +319,7 @@ class Controller:
                             charger.get("min_amp", 6),
                             charger.get("max_amp", 16),
                             charger.get("priority", 1),
+                            actual_power,
                         )
                     )
                 targets = allocate(nodes, chargers, self.config.get("margin", 1))
@@ -265,6 +344,8 @@ class Controller:
                 self.status = "Running"
                 if measurement_fallbacks:
                     self.status += "; 0 A assumed for charger sensors: " + "; ".join(measurement_fallbacks)
+                if power_fallbacks:
+                    self.status += "; 0 W assumed for charger power sensors: " + "; ".join(power_fallbacks)
             except Exception as error:
                 self.healthy = False
                 self.status = "ERROR: " + str(error)

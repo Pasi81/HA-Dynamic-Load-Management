@@ -65,6 +65,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
       noParent: "Keine – dies ist eine Hauptverteilung",
       limit: "Stromgrenze Außenleiter",
       sensor: "Strommesssensor Außenleiter",
+      maximumPower: "Maximale Wirkleistung (W)",
+      maximumPowerHelp: "Nur mit W-Messsensor. Das Limit gilt für den gemessenen Stromkreis einschließlich anderer Verbraucher.",
+      powerSensor: "Wirkleistungsmesssensor (W)",
+      chargerPowerSensor: "Wirkleistungsmesssensor der Ladestation (W)",
+      chargerPowerSensorHelp: "Für jede Ladestation unter einer Verteilung mit Leistungsgrenze erforderlich.",
+      power: "Wirkleistung",
       entityIdPlaceholder: "Entitäts-ID eingeben oder Vorschlag auswählen",
       chargerName: "Technischer Schlüssel der Ladestation",
       connectedNode: "Versorgende Stromverteilung",
@@ -127,6 +133,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
       noParent: "None — this is a main distribution",
       limit: "Phase current limit",
       sensor: "Phase current measurement sensor",
+      maximumPower: "Maximum active power (W)",
+      maximumPowerHelp: "Requires a W measurement sensor. The limit applies to the measured circuit, including other loads.",
+      powerSensor: "Active power measurement sensor (W)",
+      chargerPowerSensor: "Charging station active power sensor (W)",
+      chargerPowerSensorHelp: "Required for every charger below a distribution with a power limit.",
+      power: "Active power",
       entityIdPlaceholder: "Enter an entity ID or choose a suggestion",
       chargerName: "Technical charging station key",
       connectedNode: "Supplying electrical distribution",
@@ -256,6 +268,25 @@ class DynamicLoadManagementPanel extends HTMLElement {
     return { value, error: null };
   }
 
+  _powerReading(entityId, allowNegative = false) {
+    const state = this._hass?.states?.[entityId];
+    if (!state || ["unknown", "unavailable", "none", ""].includes(state.state)) {
+      return { value: null, error: "measurementUnavailable" };
+    }
+    if (state.attributes?.unit_of_measurement !== "W") {
+      return { value: null, error: "measurementInvalid" };
+    }
+    const updatedAt = Date.parse(state.last_updated);
+    if (!Number.isFinite(updatedAt) || Date.now() - updatedAt > (this._config.max_age ?? 60) * 1000) {
+      return { value: null, error: "measurementStale" };
+    }
+    const value = Number(state.state);
+    if (!Number.isFinite(value) || (!allowNegative && value < 0)) {
+      return { value: null, error: "measurementInvalid" };
+    }
+    return { value, error: null };
+  }
+
   _calculatedMaxCurrent(charger) {
     const state = Object.values(this._hass?.states || {}).find((candidate) =>
       candidate.attributes?.dlm_charger_id === charger.id
@@ -280,6 +311,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
     }).format(value);
   }
 
+  _formatPower(value) {
+    return new Intl.NumberFormat(this._hass?.language || "de-DE", {
+      maximumFractionDigits: 0,
+    }).format(value);
+  }
+
   _renderOverviewCharger(charger) {
     const allowed = this._calculatedMaxCurrent(charger);
     const allowedValue = allowed.error
@@ -292,12 +329,19 @@ class DynamicLoadManagementPanel extends HTMLElement {
         : `${this._formatCurrent(reading.value)} ${this._text("amps")}`;
       return `<span class="${reading.error ? "measurement-error" : ""}" title="${this._escape(charger.sensors[phase])}">${phase.toUpperCase()} ${this._escape(value)}</span>`;
     }).join("");
+    const powerReading = charger.power_sensor ? this._powerReading(charger.power_sensor) : null;
+    const powerValue = !powerReading
+      ? ""
+      : powerReading.error
+        ? this._text(powerReading.error)
+        : `${this._formatPower(powerReading.value)} W`;
     return `
       <div class="overview-charger">
         <span class="charger-arrow" aria-hidden="true">↳</span>
         <strong>${this._escape(this._displayLabel(charger))}</strong>
         <div class="charger-details">
           <div class="charger-readings">${readings}</div>
+          ${powerReading ? `<div class="charger-readings ${powerReading.error ? "measurement-error" : ""}" title="${this._escape(charger.power_sensor)}">${this._escape(this._text("power"))}: ${this._escape(powerValue)}</div>` : ""}
           <div class="allowed-current ${allowed.error ? "measurement-error" : ""}" title="${this._escape(allowed.entityId || "")}">
             ${this._escape(this._text("calculatedMaxCurrent"))}: ${this._escape(allowedValue)}
           </div>
@@ -323,12 +367,20 @@ class DynamicLoadManagementPanel extends HTMLElement {
           <span class="phase-value ${reading.error ? "measurement-error" : ""}" title="${this._escape(node.sensors[phase])}">${this._escape(value)}</span>
         </div>`;
     }).join("");
+    const powerReading = node.power_sensor ? this._powerReading(node.power_sensor, true) : null;
+    const powerLimit = node.max_power_w;
+    const powerValue = !powerReading
+      ? ""
+      : powerReading.error
+        ? this._text(powerReading.error)
+        : `${this._formatPower(powerReading.value)}${powerLimit ? ` / ${this._formatPower(powerLimit)}` : ""} W`;
     const chargers = this._chargers(node.id).map((charger) => this._renderOverviewCharger(charger)).join("");
     const children = this._children(node.id).map((child) => this._renderOverviewNode(child, depth + 1)).join("");
     return `
       <section class="overview-node ${depth ? "nested" : ""}">
         <h2>${this._escape(this._displayLabel(node))}</h2>
         <div class="phase-readings">${phases}</div>
+        ${powerReading ? `<div class="phase-readings ${powerReading.error ? "measurement-error" : ""}" title="${this._escape(node.power_sensor)}">${this._escape(this._text("power"))}: ${this._escape(powerValue)}</div>` : ""}
         ${chargers || children ? `<div class="overview-children">${chargers}${children}</div>` : ""}
       </section>`;
   }
@@ -362,12 +414,15 @@ class DynamicLoadManagementPanel extends HTMLElement {
     const children = this._children(node.id);
     const chargers = this._chargers(node.id);
     const dependent = children.length > 0 || chargers.length > 0;
+    const powerLimit = node.max_power_w
+      ? ` · ${this._formatPower(node.max_power_w)} W`
+      : "";
     return `
       <section class="tree-branch" style="--depth:${depth}">
         <article class="distribution-card">
           <div class="distribution-info">
             <strong>${this._escape(this._displayLabel(node))}</strong>
-            <span>${this._phaseSummary(node.limits)}</span>
+            <span>${this._phaseSummary(node.limits)}${this._escape(powerLimit)}</span>
           </div>
           <div class="equipment-actions">
             <button class="text-button" data-action="edit-node" data-id="${this._escape(node.id)}">${this._text("edit")}</button>
@@ -399,8 +454,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
       </div>`;
   }
 
-  _numberField(name, label, value, minimum, step) {
-    return `<label class="field">${this._escape(label)}<input name="${name}" type="number" min="${minimum}" step="${step}" value="${this._escape(value ?? "")}" required></label>`;
+  _numberField(name, label, value, minimum, step, required = true) {
+    return `<label class="field">${this._escape(label)}<input name="${name}" type="number" min="${minimum}" step="${step}" value="${this._escape(value ?? "")}" ${required ? "required" : ""}></label>`;
   }
 
   _entityOptions(domain) {
@@ -415,11 +470,11 @@ class DynamicLoadManagementPanel extends HTMLElement {
     }).join("");
   }
 
-  _entityField(name, label, domain, selected) {
+  _entityField(name, label, domain, selected, required = true) {
     const listId = `entity-options-${name}`;
     return `
       <label class="field">${this._escape(label)}
-        <input name="${this._escape(name)}" type="text" list="${this._escape(listId)}" value="${this._escape(selected || "")}" placeholder="${this._escape(this._text("entityIdPlaceholder"))}" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <input name="${this._escape(name)}" type="text" list="${this._escape(listId)}" value="${this._escape(selected || "")}" placeholder="${this._escape(this._text("entityIdPlaceholder"))}" autocomplete="off" autocapitalize="none" spellcheck="false" ${required ? "required" : ""}>
       </label>
       <datalist id="${this._escape(listId)}">${this._entityOptions(domain)}</datalist>`;
   }
@@ -449,6 +504,9 @@ class DynamicLoadManagementPanel extends HTMLElement {
           <p class="help">${this._text("displayNameHelp")}</p>
           <label class="field">${this._text("parent")}<select name="parent">${parentChoices}</select></label>
           ${fields}
+          ${this._numberField("max_power_w", this._text("maximumPower"), current?.max_power_w, 1, 1, false)}
+          ${this._entityField("power_sensor", this._text("powerSensor"), "sensor", current?.power_sensor, false)}
+          <p class="help">${this._text("maximumPowerHelp")}</p>
           <p class="help">${this._text("emptySensors")}</p>
           ${this._formActions()}
         </form>
@@ -494,6 +552,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
           <label class="field">${this._text("connectedNode")}<select name="node" required>${nodes}</select></label>
           <fieldset class="phase-choice"><legend>${this._text("phases")}</legend>${phases}</fieldset>
           <div class="phase-sensors">${sensorFields || `<p class="help">${this._text("noPhase")}</p>`}</div>
+          ${this._entityField("power_sensor", this._text("chargerPowerSensor"), "sensor", formValues.power_sensor || current?.power_sensor, false)}
+          <p class="help">${this._text("chargerPowerSensorHelp")}</p>
           ${this._numberField("priority", this._text("priority"), formValues.priority ?? current?.priority ?? 1, 0, 1)}
           ${this._numberField("min_amp", this._text("minimum"), formValues.min_amp ?? current?.min_amp ?? 6, 0.1, 0.1)}
           ${this._numberField("max_amp", this._text("maximum"), formValues.max_amp ?? current?.max_amp ?? 16, 0.1, 0.1)}
@@ -750,6 +810,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
           node.limits[phase] = Number(values[`limit_${phase}`]);
           node.sensors[phase] = values[`sensor_${phase}`].trim();
         }
+        if (values.max_power_w.trim()) node.max_power_w = Number(values.max_power_w);
+        if (values.power_sensor.trim()) node.power_sensor = values.power_sensor.trim();
         const duplicate = next.nodes.some((existing) => existing.id === node.id && existing.id !== current?.id);
         if (duplicate) throw new Error(this._text("duplicateName"));
         if (current) next.nodes[next.nodes.findIndex((item) => item.id === current.id)] = node;
@@ -777,6 +839,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
           output: values.output.trim(),
           enable: values.enable.trim(),
         };
+        if (values.power_sensor.trim()) charger.power_sensor = values.power_sensor.trim();
         if (values.mode === "separate_limit") charger.requested_output = values.requested_output.trim();
         const duplicate = next.chargers.some((existing) => existing.id === charger.id && existing.id !== current?.id);
         if (duplicate) throw new Error(this._text("duplicateName"));

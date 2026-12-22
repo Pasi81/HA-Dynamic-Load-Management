@@ -39,6 +39,14 @@ def config(mode="forward"):
     }
 
 
+def power_config():
+    topology = config()
+    topology["nodes"][0].update({"max_power_w": 4000, "power_sensor": "sensor.root_power"})
+    topology["nodes"][0]["limits"] = dict.fromkeys(("l1", "l2", "l3"), 32)
+    topology["chargers"][0]["power_sensor"] = "sensor.car_power"
+    return topology
+
+
 class Services:
     def __init__(self):
         self.calls = []
@@ -58,6 +66,10 @@ def hass():
     }
     for entity, state in (("switch.car", "off"), ("number.limit", "0"), ("number.request", "0")):
         states[entity] = types.SimpleNamespace(state=state, last_updated=now, attributes={})
+    for entity in ("sensor.root_power", "sensor.car_power"):
+        states[entity] = types.SimpleNamespace(
+            state="0", last_updated=now, attributes={"unit_of_measurement": "W"}
+        )
     return types.SimpleNamespace(states=states, services=Services())
 
 
@@ -206,6 +218,72 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(controller.healthy)
         self.assertNotIn("turn_on", [call[1] for call in instance.services.calls])
 
+    async def test_power_limit_caps_current_after_measured_base_load(self):
+        instance = hass()
+        instance.states["sensor.root_power"].state = "1000"
+        controller = controller_module.Controller(instance, power_config())
+        controller.requests["car"] = 16
+
+        await controller.run()
+
+        self.assertTrue(controller.healthy)
+        self.assertEqual(controller.allowed, {"car": 13})
+
+    async def test_charger_power_is_subtracted_from_distribution_measurement(self):
+        instance = hass()
+        instance.states["sensor.root_power"].state = "3500"
+        instance.states["sensor.car_power"].state = "3000"
+        controller = controller_module.Controller(instance, power_config())
+        controller.requests["car"] = 16
+
+        await controller.run()
+
+        self.assertEqual(controller.allowed, {"car": 15})
+
+    async def test_unavailable_charger_power_is_conservative(self):
+        instance = hass()
+        instance.states["sensor.root_power"].state = "3500"
+        instance.states["sensor.car_power"].state = "unavailable"
+        controller = controller_module.Controller(instance, power_config())
+        controller.requests["car"] = 16
+
+        with self.assertLogs("dlm_test.controller", level="WARNING"):
+            await controller.run()
+
+        self.assertTrue(controller.healthy)
+        self.assertEqual(controller.allowed, {"car": 0})
+        self.assertIn("0 W assumed for charger power sensors: car", controller.status)
+
+    async def test_unavailable_distribution_power_fails_closed(self):
+        instance = hass()
+        instance.states["sensor.root_power"].state = "unavailable"
+        controller = controller_module.Controller(instance, power_config())
+        controller.requests["car"] = 16
+
+        with self.assertLogs("dlm_test.controller", level="ERROR"):
+            await controller.run()
+
+        self.assertFalse(controller.healthy)
+        self.assertIsNone(controller.allowed["car"])
+        self.assertEqual(instance.services.calls[0][1], "turn_off")
+
+    async def test_stale_or_wrong_unit_distribution_power_fails_closed(self):
+        for kind in ("stale", "unit"):
+            with self.subTest(kind=kind):
+                instance = hass()
+                if kind == "stale":
+                    instance.states["sensor.root_power"].last_updated -= timedelta(minutes=2)
+                else:
+                    instance.states["sensor.root_power"].attributes["unit_of_measurement"] = "kW"
+                controller = controller_module.Controller(instance, power_config())
+                controller.requests["car"] = 16
+
+                with self.assertLogs("dlm_test.controller", level="ERROR"):
+                    await controller.run()
+
+                self.assertFalse(controller.healthy)
+                self.assertIsNone(controller.allowed["car"])
+
     async def test_separate_request_updates_when_limit_unchanged(self):
         instance = hass()
         controller = controller_module.Controller(instance, config("separate_limit"))
@@ -255,6 +333,26 @@ class ValidationTests(unittest.TestCase):
         topology = config()
         topology["chargers"][0]["priority"] = "high"
         with self.assertRaises(ValueError):
+            controller_module.validate(topology)
+
+    def test_power_limit_requires_distribution_and_charger_sensors(self):
+        topology = power_config()
+        self.assertEqual(controller_module.validate(topology), topology)
+
+        topology["nodes"][0].pop("power_sensor")
+        with self.assertRaisesRegex(ValueError, "power sensor"):
+            controller_module.validate(topology)
+
+        topology = power_config()
+        topology["chargers"][0].pop("power_sensor")
+        with self.assertRaisesRegex(ValueError, "power sensor"):
+            controller_module.validate(topology)
+
+    def test_power_sensor_cannot_be_reused_for_node_and_charger(self):
+        topology = power_config()
+        topology["chargers"][0]["power_sensor"] = topology["nodes"][0]["power_sensor"]
+
+        with self.assertRaisesRegex(ValueError, "Duplicate power sensor"):
             controller_module.validate(topology)
 
 

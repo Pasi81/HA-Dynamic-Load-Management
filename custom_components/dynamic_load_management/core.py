@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from math import floor, isfinite
 
 PHASES = ("l1", "l2", "l3")
+PHASE_VOLTAGE = 230
 
 
 def finite_number(value):
@@ -17,6 +18,8 @@ class Node:
     parent: str | None
     limits: dict[str, float]
     measured: dict[str, float]
+    max_power_w: float | None = None
+    measured_power_w: float | None = None
 
 
 @dataclass
@@ -29,10 +32,11 @@ class Charger:
     min_amp: float = 6
     max_amp: float = 16
     priority: int = 1
+    actual_power_w: float = 0
 
 
 def allocate(nodes, chargers, margin=1):
-    """Allocate whole amps using signed net node current and positive charger current."""
+    """Allocate whole amps under phase-current and optional measured-power limits."""
     if not finite_number(margin) or margin < 0:
         raise ValueError("Invalid safety margin")
     lookup = {node.id: node for node in nodes}
@@ -69,11 +73,28 @@ def allocate(nodes, chargers, margin=1):
             raise ValueError("Invalid charger limits or request")
         if not isinstance(charger.priority, int) or isinstance(charger.priority, bool):
             raise ValueError("Invalid charger priority")
+        if not finite_number(charger.actual_power_w) or charger.actual_power_w < 0:
+            raise ValueError("Invalid charger power measurement")
 
     residual = {}
+    power_residual = {}
     for node in nodes:
         if set(node.limits) != set(PHASES) or set(node.measured) != set(PHASES):
             raise ValueError("Incomplete node measurements")
+        if node.max_power_w is not None:
+            if (
+                not finite_number(node.max_power_w)
+                or node.max_power_w <= 0
+                or not finite_number(node.measured_power_w)
+            ):
+                raise ValueError("Invalid node power limit or measurement")
+            measured_charger_power = sum(
+                charger.actual_power_w
+                for charger in chargers if node.id in paths[charger.node]
+            )
+            power_residual[node.id] = node.max_power_w - (node.measured_power_w - measured_charger_power)
+        elif node.measured_power_w is not None and not finite_number(node.measured_power_w):
+            raise ValueError("Invalid node power measurement")
         for phase in PHASES:
             maximum, measured = node.limits[phase], node.measured[phase]
             if not finite_number(maximum) or maximum <= 0 or not finite_number(measured):
@@ -88,11 +109,18 @@ def allocate(nodes, chargers, margin=1):
     result = {charger.id: 0 for charger in chargers}
     for charger in sorted(chargers, key=lambda item: (item.priority, item.id)):
         available = [residual[node_id, phase] for node_id in paths[charger.node] for phase in charger.phases]
-        allowed = max(0, floor(min(charger.request, charger.max_amp, *available)))
+        available_power_amps = [
+            power_residual[node_id] / (PHASE_VOLTAGE * len(charger.phases))
+            for node_id in paths[charger.node]
+            if node_id in power_residual
+        ]
+        allowed = max(0, floor(min(charger.request, charger.max_amp, *available, *available_power_amps)))
         if allowed < charger.min_amp:
             continue
         result[charger.id] = allowed
         for node_id in paths[charger.node]:
             for phase in charger.phases:
                 residual[node_id, phase] -= allowed
+            if node_id in power_residual:
+                power_residual[node_id] -= allowed * PHASE_VOLTAGE * len(charger.phases)
     return result
