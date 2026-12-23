@@ -1,5 +1,12 @@
 # Changelog
 
+# V0.2.4
+
+### Added
+
+- Infer charger current and phase assignment from a configured power sensor when no charger phases are selected. Use L1 below a configurable per-charger threshold (default 4,000 W), three phases at or above it, and conservatively round inferred phase currents up to whole amperes.
+- Show power-derived current readings as estimates in the live overview.
+
 # V0.2.3
 
 ### Fixed

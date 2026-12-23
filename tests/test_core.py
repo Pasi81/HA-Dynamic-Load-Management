@@ -29,6 +29,26 @@ def charger(id="one", node_id="root", phases=PHASES, request=16, actual=0, prior
 
 
 class AllocationTests(unittest.TestCase):
+    def test_infers_phase_and_conservative_whole_amp_currents_from_power(self):
+        phases, currents = core.infer_phase_currents(3999)
+        self.assertEqual(phases, ("l1",))
+        self.assertEqual(currents, {"l1": 18})
+
+        phases, currents = core.infer_phase_currents(4000)
+        self.assertEqual(phases, PHASES)
+        self.assertEqual(currents, {"l1": 6, "l2": 6, "l3": 6})
+
+        phases, currents = core.infer_phase_currents(3500, 3000)
+        self.assertEqual(phases, PHASES)
+        self.assertEqual(currents, {"l1": 6, "l2": 6, "l3": 6})
+
+        self.assertEqual(core.infer_phase_currents(0), (("l1",), {"l1": 0}))
+
+    def test_inferred_phase_current_rejects_invalid_power_or_threshold(self):
+        for power, threshold in ((-1, 4000), (float("nan"), 4000), (100, 0)):
+            with self.subTest(power=power, threshold=threshold), self.assertRaises(ValueError):
+                core.infer_phase_currents(power, threshold)
+
     def test_existing_ev_is_not_counted_twice(self):
         result = core.allocate([node(limit=20, measured=16)], [charger(request=16, actual=10)], margin=1)
         self.assertEqual(result, {"one": 13})

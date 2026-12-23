@@ -5,8 +5,9 @@
 - Support multiple distributions and chargers, including single- and three-phase configurations.
 - Interface through manufacturer-independent Home Assistant sensors, numbers and switches.
 - Determine measurement freshness from Home Assistant's last state report, including reports where the sensor value is unchanged.
-- Accept signed net-current measurements for electrical distributions (positive import, negative export). Use nonnegative charger-current measurements when valid; conservatively use 0 A and report missing, invalid, or stale charger readings.
+- Accept signed net-current measurements for electrical distributions (positive import, negative export). For explicitly selected charger phases, use nonnegative charger-current measurements when valid; conservatively use 0 A and report missing, invalid, or stale charger readings.
 - Optionally enforce hierarchical maximum active power limits using separate distribution and charger watt sensors, alongside phase-current limits.
+- Allow chargers without selected phase-current sensors to infer active phases and conservative per-phase current from a valid watt sensor, using a configurable per-charger single-/three-phase threshold.
 - Support direct limited forwarding and separate request/limit outputs.
 - Display the complete topology in a custom Home Assistant panel and allow reopening it at any time to edit or extend the topology in place.
 - Show live per-phase current measurements against configured limits in the panel, and clearly identify unavailable, invalid, or stale readings.

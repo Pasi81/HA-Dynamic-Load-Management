@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+# V0.2.4
+
+- Permit an empty charger phase selection only when a valid power sensor is configured. Infer L1 below a configurable per-charger threshold (default 4,000 W), and L1–L3 at or above it; calculate per-phase measured current from 230 V and round up to whole amperes for conservative load accounting.
+- Keep phase inference in the Home Assistant-independent core and expose inferred readings as estimated values in the allowed-current sensor attributes for the panel.
+
 # V0.2.3
 
 - In `separate_limit` mode, compute the independent ceiling from available headroom and `max_amp`, not from the current request. Continue forwarding the request unchanged (capped by `max_amp`) and do not enable a charger for a zero request.

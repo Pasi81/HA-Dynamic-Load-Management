@@ -91,6 +91,10 @@ class DynamicLoadManagementPanel extends HTMLElement {
       amps: "A",
       phases: "Außenleiter",
       emptySensors: "Für jede Phase ist ein Messsensor in Ampere erforderlich.",
+      noPhase: "Keine Phase ausgewählt: Der W-Leistungssensor ist erforderlich. Unter der Schwelle wird L1, ab der Schwelle werden L1–L3 angenommen.",
+      phaseThreshold: "Einphasig unter Schwellwert (W)",
+      estimatedCurrent: "aus Leistung geschätzt",
+      automaticPhases: "Automatische Phasenzuordnung",
       saved: "Einrichtung gespeichert. Home Assistant übernimmt die Änderungen.",
       loading: "Einrichtung wird geladen …",
       saving: "Änderungen werden gespeichert …",
@@ -161,6 +165,10 @@ class DynamicLoadManagementPanel extends HTMLElement {
       none: "None",
       amps: "A",
       emptySensors: "A current measurement sensor in amperes is required for every phase.",
+      noPhase: "No phase selected: a W power sensor is required. L1 is assumed below the threshold and L1–L3 at or above it.",
+      phaseThreshold: "Single-phase below threshold (W)",
+      estimatedCurrent: "estimated from power",
+      automaticPhases: "Automatic phase assignment",
       saved: "Setup saved. Home Assistant is applying the changes.",
       loading: "Loading setup …",
       saving: "Saving changes …",
@@ -333,7 +341,13 @@ class DynamicLoadManagementPanel extends HTMLElement {
     if (!Number.isFinite(value) || value < 0) {
       return { value: null, error: "measurementInvalid", entityId: state.entity_id };
     }
-    return { value, error: null, entityId: state.entity_id };
+    return {
+      value,
+      error: null,
+      entityId: state.entity_id,
+      measuredCurrent: state.attributes?.dlm_measured_current,
+      currentEstimated: state.attributes?.dlm_current_estimated === true,
+    };
   }
 
   _formatCurrent(value) {
@@ -354,13 +368,21 @@ class DynamicLoadManagementPanel extends HTMLElement {
     const allowedValue = allowed.error
       ? this._text(allowed.error)
       : `${this._formatCurrent(allowed.value)} ${this._text("amps")}`;
-    const readings = charger.phases.map((phase) => {
+    let readings = charger.phases.map((phase) => {
       const reading = this._currentReading(charger.sensors[phase]);
       const value = reading.error
         ? this._text(reading.error)
         : `${this._formatCurrent(reading.value)} ${this._text("amps")}`;
       return `<span class="${reading.error ? "measurement-error" : ""}" title="${this._escape(charger.sensors[phase])}">${phase.toUpperCase()} ${this._escape(value)}</span>`;
-    }).join("");
+    });
+    if (!charger.phases.length) {
+      readings = allowed.currentEstimated && allowed.measuredCurrent
+        ? Object.entries(allowed.measuredCurrent).map(([phase, value]) =>
+          `<span title="${this._escape(charger.power_sensor)}">${phase.toUpperCase()} ${this._formatCurrent(value)} ${this._text("amps")} (${this._text("estimatedCurrent")})</span>`
+        )
+        : [`<span class="measurement-error">${this._text("measurementUnavailable")}</span>`];
+    }
+    readings = readings.join("");
     const powerReading = charger.power_sensor ? this._powerReading(charger.power_sensor) : null;
     const powerValue = !powerReading
       ? ""
@@ -427,7 +449,9 @@ class DynamicLoadManagementPanel extends HTMLElement {
   }
 
   _renderCharger(charger) {
-    const phases = charger.phases.map((phase) => phase.toUpperCase()).join(", ");
+    const phases = charger.phases.length
+      ? charger.phases.map((phase) => phase.toUpperCase()).join(", ")
+      : `${this._text("automaticPhases")} · ${this._formatPower(charger.phase_switch_threshold_w ?? 4000)} W`;
     return `
       <article class="charger-card">
         <div class="charger-symbol" aria-hidden="true">ϟ</div>
@@ -587,7 +611,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
           <label class="field">${this._text("connectedNode")}<select name="node" required>${nodes}</select></label>
           <fieldset class="phase-choice"><legend>${this._text("phases")}</legend>${phases}</fieldset>
           <div class="phase-sensors">${sensorFields || `<p class="help">${this._text("noPhase")}</p>`}</div>
-          ${this._entityField("power_sensor", this._text("chargerPowerSensor"), "sensor", formValues.power_sensor || current?.power_sensor, false)}
+          ${!selectedPhases.length ? this._numberField("phase_switch_threshold_w", this._text("phaseThreshold"), formValues.phase_switch_threshold_w ?? current?.phase_switch_threshold_w ?? 4000, 1, 1) : ""}
+          ${this._entityField("power_sensor", this._text("chargerPowerSensor"), "sensor", formValues.power_sensor || current?.power_sensor, selectedPhases.length === 0)}
           <p class="help">${this._text("chargerPowerSensorHelp")}</p>
           ${this._numberField("priority", this._text("priority"), formValues.priority ?? current?.priority ?? 1, 0, 1)}
           ${this._numberField("min_amp", this._text("minimum"), formValues.min_amp ?? current?.min_amp ?? 6, 0.1, 0.1)}
@@ -857,7 +882,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
           ? next.chargers.find((charger) => charger.id === this._dialog.id)
           : null;
         const phases = ["l1", "l2", "l3"].filter((phase) => values[`phase_${phase}`] === "yes");
-        if (!phases.length) throw new Error(this._text("noPhase"));
+        if (!phases.length && !values.power_sensor.trim()) throw new Error(this._text("noPhase"));
         const minAmp = Number(values.min_amp);
         const maxAmp = Number(values.max_amp);
         if (minAmp > maxAmp) throw new Error(this._text("invalidRange"));
@@ -875,6 +900,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
           enable: values.enable.trim(),
         };
         if (values.power_sensor.trim()) charger.power_sensor = values.power_sensor.trim();
+        if (!phases.length) charger.phase_switch_threshold_w = Number(values.phase_switch_threshold_w);
         if (values.mode === "separate_limit") charger.requested_output = values.requested_output.trim();
         const duplicate = next.chargers.some((existing) => existing.id === charger.id && existing.id !== current?.id);
         if (duplicate) throw new Error(this._text("duplicateName"));

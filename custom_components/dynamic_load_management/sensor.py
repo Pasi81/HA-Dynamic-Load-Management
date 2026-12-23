@@ -31,9 +31,12 @@ class AllowedCurrent(SensorEntity):
 
     @property
     def extra_state_attributes(self):
+        measurement = self.controller.charger_measurements[self.charger_id]
         return {
             "dlm_charger_id": self.charger_id,
             "dlm_measurement": "calculated_max_current",
+            "dlm_measured_current": measurement["values"] if measurement else None,
+            "dlm_current_estimated": bool(measurement and measurement["estimated"]),
         }
 
 

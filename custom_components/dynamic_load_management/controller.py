@@ -5,7 +5,7 @@ import logging
 
 from homeassistant.util import dt as dt_util
 
-from .core import PHASES, Charger, Node, allocate, finite_number
+from .core import PHASES, Charger, Node, allocate, finite_number, infer_phase_currents
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,7 +74,7 @@ def validate(config):
             raise ValueError("Invalid charger display name")
         charger_ids.add(charger_id)
         phases = charger["phases"]
-        if not isinstance(phases, list) or not phases or any(not isinstance(phase, str) for phase in phases):
+        if not isinstance(phases, list) or any(not isinstance(phase, str) for phase in phases):
             raise ValueError("Invalid charger phases")
         if len(set(phases)) != len(phases) or not set(phases) <= set(PHASES):
             raise ValueError("Invalid charger phases")
@@ -88,6 +88,11 @@ def validate(config):
             raise ValueError("Duplicate power sensor")
         if power_sensor is not None:
             power_sensors.add(power_sensor)
+        if not phases and power_sensor is None:
+            raise ValueError("A power sensor is required when no charger phase is selected")
+        phase_switch_threshold = charger.get("phase_switch_threshold_w", 4000)
+        if not finite_number(phase_switch_threshold) or phase_switch_threshold <= 0:
+            raise ValueError("Invalid phase switch threshold")
         current_node = charger["node"]
         while current_node is not None and current_node not in power_limited_nodes:
             current_node = parents[current_node]
@@ -131,6 +136,7 @@ class Controller:
         self.config = validate(config)
         self.requests = {charger["id"]: 0 for charger in config["chargers"]}
         self.allowed = {charger["id"]: None for charger in config["chargers"]}
+        self.charger_measurements = {charger["id"]: None for charger in config["chargers"]}
         self.applied_targets = None
         self.forwarded_requests = {}
         self.healthy = False
@@ -305,6 +311,7 @@ class Controller:
             if self.closed:
                 return
             self.allowed = {charger["id"]: None for charger in self.config["chargers"]}
+            self.charger_measurements = {charger["id"]: None for charger in self.config["chargers"]}
             try:
                 requests = self.requests.copy()
                 nodes = [
@@ -323,17 +330,33 @@ class Controller:
                 }
                 parents = {node["id"]: node.get("parent") for node in self.config["nodes"]}
                 for charger in self.config["chargers"]:
-                    actual, assumed_zero = self.read_charger_measurements(charger)
+                    inferred_phases = not charger["phases"]
+                    if inferred_phases:
+                        power_entity = charger["power_sensor"]
+                        actual_power = self.read_power(power_entity)
+                        phases, actual = infer_phase_currents(
+                            actual_power,
+                            charger.get("phase_switch_threshold_w", 4000),
+                        )
+                        assumed_zero = []
+                        self.charger_measurements[charger["id"]] = {
+                            "phases": phases,
+                            "values": actual,
+                            "estimated": True,
+                        }
+                    else:
+                        phases = tuple(charger["phases"])
+                        actual, assumed_zero = self.read_charger_measurements(charger)
                     allocation_request = (
                         charger.get("max_amp", 16)
                         if charger["mode"] == "separate_limit"
                         else requests[charger["id"]]
                     )
+                    actual_power = 0
                     power_node = charger["node"]
                     while power_node is not None and power_node not in power_limited_nodes:
                         power_node = parents[power_node]
-                    actual_power = 0
-                    if power_node is not None:
+                    if not inferred_phases and power_node is not None:
                         actual_power, power_error = self.read_charger_power(charger)
                         if power_error:
                             power_fallbacks.append(charger["id"])
@@ -345,7 +368,7 @@ class Controller:
                         Charger(
                             charger["id"],
                             charger["node"],
-                            tuple(charger["phases"]),
+                            phases,
                             allocation_request,
                             actual,
                             charger.get("min_amp", 6),

@@ -1,7 +1,7 @@
 """Home Assistant-independent phase-aware allocation."""
 
 from dataclasses import dataclass
-from math import floor, isfinite
+from math import ceil, floor, isfinite
 
 PHASES = ("l1", "l2", "l3")
 PHASE_VOLTAGE = 230
@@ -10,6 +10,17 @@ PHASE_VOLTAGE = 230
 def finite_number(value):
     """Return whether value is a finite numeric value, excluding booleans."""
     return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
+
+
+def infer_phase_currents(power_w, single_phase_threshold_w=4000):
+    """Estimate per-phase charger current from total power and a phase threshold."""
+    if not finite_number(power_w) or power_w < 0:
+        raise ValueError("Invalid charger power")
+    if not finite_number(single_phase_threshold_w) or single_phase_threshold_w <= 0:
+        raise ValueError("Invalid phase switch threshold")
+    phases = ("l1",) if power_w < single_phase_threshold_w else PHASES
+    amps = ceil(power_w / (PHASE_VOLTAGE * len(phases)))
+    return phases, dict.fromkeys(phases, amps)
 
 
 @dataclass

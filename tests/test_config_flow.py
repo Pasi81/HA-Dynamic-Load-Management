@@ -160,6 +160,16 @@ class PanelRegistrationTests(unittest.TestCase):
         self.assertIn('this._numberField("max_power_w", this._text("maximumPower")', javascript_source)
         self.assertIn("unit_of_measurement !== \"W\"", javascript_source)
 
+    def test_panel_supports_power_based_phase_inference_without_phase_sensors(self):
+        javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
+        sensor_source = (ROOT / "sensor.py").read_text(encoding="utf-8")
+
+        self.assertIn('this._numberField("phase_switch_threshold_w"', javascript_source)
+        self.assertIn("!phases.length && !values.power_sensor.trim()", javascript_source)
+        self.assertIn("charger.phase_switch_threshold_w = Number(values.phase_switch_threshold_w)", javascript_source)
+        self.assertIn('"dlm_measured_current": measurement["values"] if measurement else None', sensor_source)
+        self.assertIn('estimatedCurrent: "aus Leistung geschätzt"', javascript_source)
+
     def test_save_errors_are_shown_inside_modal_and_power_errors_are_translated(self):
         javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
 

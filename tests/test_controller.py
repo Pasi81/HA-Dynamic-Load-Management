@@ -47,6 +47,15 @@ def power_config():
     return topology
 
 
+def inferred_phase_config():
+    topology = power_config()
+    charger = topology["chargers"][0]
+    charger["phases"] = []
+    charger["sensors"] = {}
+    charger["phase_switch_threshold_w"] = 4000
+    return topology
+
+
 class Services:
     def __init__(self):
         self.calls = []
@@ -76,6 +85,44 @@ def hass():
 
 
 class ControllerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_empty_phase_selection_infers_current_from_power(self):
+        instance = hass()
+        instance.states["sensor.car_power"].state = "2300"
+        controller = controller_module.Controller(instance, inferred_phase_config())
+        controller.requests["car"] = 16
+
+        await controller.run()
+
+        self.assertTrue(controller.healthy)
+        self.assertEqual(controller.charger_measurements["car"], {
+            "phases": ("l1",),
+            "values": {"l1": 10},
+            "estimated": True,
+        })
+
+    async def test_inferred_phases_change_at_configured_threshold(self):
+        for power, expected in ((3999, ("l1",)), (4000, ("l1", "l2", "l3"))):
+            with self.subTest(power=power):
+                instance = hass()
+                instance.states["sensor.car_power"].state = str(power)
+                controller = controller_module.Controller(instance, inferred_phase_config())
+
+                await controller.run()
+
+                self.assertEqual(controller.charger_measurements["car"]["phases"], expected)
+
+    async def test_unavailable_power_fails_closed_for_inferred_phases(self):
+        instance = hass()
+        instance.states["sensor.car_power"].state = "unavailable"
+        controller = controller_module.Controller(instance, inferred_phase_config())
+
+        with self.assertLogs("dlm_test.controller", level="ERROR"):
+            await controller.run()
+
+        self.assertFalse(controller.healthy)
+        self.assertIsNone(controller.allowed["car"])
+        self.assertIsNone(controller.charger_measurements["car"])
+
     async def test_unchanged_measurement_is_fresh_when_recently_reported(self):
         instance = hass()
         instance.states["sensor.l1"].last_updated -= timedelta(minutes=2)
@@ -343,6 +390,19 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ValidationTests(unittest.TestCase):
+    def test_empty_charger_phases_require_a_power_sensor_and_valid_threshold(self):
+        topology = inferred_phase_config()
+        self.assertEqual(controller_module.validate(topology), topology)
+
+        topology["chargers"][0].pop("power_sensor")
+        with self.assertRaisesRegex(ValueError, "power sensor"):
+            controller_module.validate(topology)
+
+        topology = inferred_phase_config()
+        topology["chargers"][0]["phase_switch_threshold_w"] = 0
+        with self.assertRaisesRegex(ValueError, "phase switch threshold"):
+            controller_module.validate(topology)
+
     def test_display_names_are_optional_strings(self):
         topology = config()
         self.assertEqual(controller_module.validate(topology), topology)
