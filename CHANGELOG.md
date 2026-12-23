@@ -1,5 +1,13 @@
 # Changelog
 
+# V0.3.0
+
+### Changed
+
+- Replace charger enable switches with configurable pause/active `select` options; pause before applying targets and do not write zero or fallback currents to number entities.
+- Show maximum available current separately from the currently request-limited current and expose both as charger sensors.
+- Clarify that per-phase distribution limits are hard circuit safety ceilings, with no assumed temporary overload from breaker curves.
+
 # V0.2.4
 
 ### Added

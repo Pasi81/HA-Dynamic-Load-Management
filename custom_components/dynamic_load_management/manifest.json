@@ -1,7 +1,7 @@
 {
   "domain": "dynamic_load_management",
   "name": "Dynamic Load Management",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "documentation": "https://github.com/Pasi81/HA-Dynamic-Load-Management",
   "issue_tracker": "https://github.com/Pasi81/HA-Dynamic-Load-Management/issues",
   "codeowners": [],

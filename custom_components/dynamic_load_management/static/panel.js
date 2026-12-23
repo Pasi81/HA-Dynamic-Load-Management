@@ -44,7 +44,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
       measurementUnavailable: "Nicht verfügbar",
       measurementStale: "Messwert veraltet",
       measurementInvalid: "Ungültiger Messwert",
-      calculatedMaxCurrent: "Berechneter Maximalstrom",
+      maximumAllowedCurrent: "Max. zulässiger Strom",
+      limitedCurrent: "Aktuell begrenzter Strom",
       intro: "Hier sehen Sie alle Stromverteilungen und Ladestationen. Mit den Plus-Schaltflächen ergänzen Sie Ihre Anlage direkt an der passenden Stelle.",
       settings: "Allgemeine Einstellungen",
       reserve: "Freizuhaltende Stromreserve (Ampere)",
@@ -63,7 +64,9 @@ class DynamicLoadManagementPanel extends HTMLElement {
       displayNameHelp: "Der Anzeigename kann später geändert werden. Der technische Schlüssel und die Home-Assistant-Entitäten bleiben unverändert.",
       parent: "Übergeordnete Stromverteilung",
       noParent: "Keine – dies ist eine Hauptverteilung",
-      limit: "Stromgrenze Außenleiter",
+      limit: "Harte Stromkreis-Sicherheitsgrenze (A)",
+      limitHelp: "Je Stromkreis und Außenleiter separat eintragen. Das ist eine harte Obergrenze; zeitweilige Überlasten der Sicherungskennlinie werden nicht genutzt.",
+      phase: "Außenleiter",
       sensor: "Strommesssensor Außenleiter",
       maximumPower: "Maximale Wirkleistung (W)",
       maximumPowerHelp: "Nur mit W-Messsensor. Das Limit gilt für den gemessenen Stromkreis einschließlich anderer Verbraucher.",
@@ -84,7 +87,11 @@ class DynamicLoadManagementPanel extends HTMLElement {
       chargerSensor: "Strommesssensor der Ladestation",
       currentOutput: "Zahlen-Entität für den zulässigen Ladestrom",
       requestedOutput: "Zahlen-Entität für den externen Ladewunsch",
-      enableOutput: "Schalter zum Freigeben oder Pausieren",
+      modeOutput: "Select-Entität für Wallbox-Betriebsmodus",
+      pauseMode: "Option zum Pausieren (exakter Select-Wert)",
+      activeMode: "Option zum Aktivieren (exakter Select-Wert)",
+      modeOutputHelp: "Erforderlich, damit DLM bei 0 A oder Fehlern pausieren kann. Eine Select-Serviceannahme bestätigt keine physische Pause.",
+      modeConfigurationRequired: "Bitte eine Select-Entität sowie unterschiedliche Pause- und Aktiv-Optionen angeben.",
       noNodes: "Noch keine Stromverteilung eingerichtet.",
       noChargers: "In dieser Stromverteilung sind noch keine Ladestationen eingerichtet.",
       none: "Keine",
@@ -119,7 +126,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
       measurementUnavailable: "Unavailable",
       measurementStale: "Stale reading",
       measurementInvalid: "Invalid reading",
-      calculatedMaxCurrent: "Calculated maximum current",
+      maximumAllowedCurrent: "Maximum allowed current",
+      limitedCurrent: "Currently limited current",
       intro: "All electrical distributions and charging stations are shown here. Use the plus buttons to add equipment where it belongs.",
       settings: "General settings",
       reserve: "Current reserve to keep unused (amperes)",
@@ -138,7 +146,9 @@ class DynamicLoadManagementPanel extends HTMLElement {
       displayNameHelp: "You can change this label later. The technical key and Home Assistant entities will keep their IDs.",
       parent: "Upstream electrical distribution",
       noParent: "None — this is a main distribution",
-      limit: "Phase current limit",
+      limit: "Hard circuit safety limit (A)",
+      limitHelp: "Configure each circuit and phase separately. This is a hard ceiling; temporary breaker-curve overload is not used.",
+      phase: "Phase",
       sensor: "Phase current measurement sensor",
       maximumPower: "Maximum active power (W)",
       maximumPowerHelp: "Requires a W measurement sensor. The limit applies to the measured circuit, including other loads.",
@@ -159,7 +169,11 @@ class DynamicLoadManagementPanel extends HTMLElement {
       chargerSensor: "Charging station current measurement sensor",
       currentOutput: "Number entity for the permitted charging current",
       requestedOutput: "Number entity for the external charging request",
-      enableOutput: "Switch to enable or pause charging",
+      modeOutput: "Select entity for charger operating mode",
+      pauseMode: "Pause option (exact select value)",
+      activeMode: "Active option (exact select value)",
+      modeOutputHelp: "Required so DLM can pause at 0 A or on errors. A successful select service does not confirm a physical pause.",
+      modeConfigurationRequired: "Provide a select entity and different pause and active options.",
       noNodes: "No electrical distributions have been set up yet.",
       noChargers: "No charging stations have been added to this distribution yet.",
       none: "None",
@@ -201,6 +215,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       "A power sensor is required for a maximum power limit": "powerSensorRequired",
       "A power sensor is required for chargers under a maximum power limit": "chargerPowerSensorsRequired",
       "Duplicate power sensor": "duplicatePowerSensor",
+      "Invalid charger pause or active mode": "modeConfigurationRequired",
     };
     return translations[message] ? this._text(translations[message]) : message;
   }
@@ -327,10 +342,10 @@ class DynamicLoadManagementPanel extends HTMLElement {
     return { value, error: null };
   }
 
-  _calculatedMaxCurrent(charger) {
+  _calculatedCurrent(charger, measurement) {
     const state = Object.values(this._hass?.states || {}).find((candidate) =>
       candidate.attributes?.dlm_charger_id === charger.id
-      && candidate.attributes?.dlm_measurement === "calculated_max_current");
+      && candidate.attributes?.dlm_measurement === measurement);
     if (!state || ["unknown", "unavailable", "none", ""].includes(state.state)) {
       return { value: null, error: "measurementUnavailable", entityId: state?.entity_id };
     }
@@ -364,10 +379,14 @@ class DynamicLoadManagementPanel extends HTMLElement {
   }
 
   _renderOverviewCharger(charger) {
-    const allowed = this._calculatedMaxCurrent(charger);
-    const allowedValue = allowed.error
-      ? this._text(allowed.error)
-      : `${this._formatCurrent(allowed.value)} ${this._text("amps")}`;
+    const maximum = this._calculatedCurrent(charger, "maximum_allowed_current");
+    const limited = this._calculatedCurrent(charger, "limited_current");
+    const maximumValue = maximum.error
+      ? this._text(maximum.error)
+      : `${this._formatCurrent(maximum.value)} ${this._text("amps")}`;
+    const limitedValue = limited.error
+      ? this._text(limited.error)
+      : `${this._formatCurrent(limited.value)} ${this._text("amps")}`;
     let readings = charger.phases.map((phase) => {
       const reading = this._currentReading(charger.sensors[phase]);
       const value = reading.error
@@ -376,8 +395,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
       return `<span class="${reading.error ? "measurement-error" : ""}" title="${this._escape(charger.sensors[phase])}">${phase.toUpperCase()} ${this._escape(value)}</span>`;
     });
     if (!charger.phases.length) {
-      readings = allowed.currentEstimated && allowed.measuredCurrent
-        ? Object.entries(allowed.measuredCurrent).map(([phase, value]) =>
+      readings = limited.currentEstimated && limited.measuredCurrent
+        ? Object.entries(limited.measuredCurrent).map(([phase, value]) =>
           `<span title="${this._escape(charger.power_sensor)}">${phase.toUpperCase()} ${this._formatCurrent(value)} ${this._text("amps")} (${this._text("estimatedCurrent")})</span>`
         )
         : [`<span class="measurement-error">${this._text("measurementUnavailable")}</span>`];
@@ -396,8 +415,11 @@ class DynamicLoadManagementPanel extends HTMLElement {
         <div class="charger-details">
           <div class="charger-readings">${readings}</div>
           ${powerReading ? `<div class="charger-readings ${powerReading.error ? "measurement-error" : ""}" title="${this._escape(charger.power_sensor)}">${this._escape(this._text("power"))}: ${this._escape(powerValue)}</div>` : ""}
-          <div class="allowed-current ${allowed.error ? "measurement-error" : ""}" title="${this._escape(allowed.entityId || "")}">
-            ${this._escape(this._text("calculatedMaxCurrent"))}: ${this._escape(allowedValue)}
+          <div class="allowed-current ${maximum.error ? "measurement-error" : ""}" title="${this._escape(maximum.entityId || "")}">
+            ${this._escape(this._text("maximumAllowedCurrent"))}: ${this._escape(maximumValue)}
+          </div>
+          <div class="allowed-current ${limited.error ? "measurement-error" : ""}" title="${this._escape(limited.entityId || "")}">
+            ${this._escape(this._text("limitedCurrent"))}: ${this._escape(limitedValue)}
           </div>
         </div>
       </div>`;
@@ -562,6 +584,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
           <p class="help">${this._text("displayNameHelp")}</p>
           <label class="field">${this._text("parent")}<select name="parent">${parentChoices}</select></label>
           ${fields}
+          <p class="help">${this._text("limitHelp")}</p>
           ${this._numberField("max_power_w", this._text("maximumPower"), current?.max_power_w, 1, 1, false)}
           ${this._entityField("power_sensor", this._text("powerSensor"), "sensor", current?.power_sensor, false)}
           <p class="help">${this._text("maximumPowerHelp")}</p>
@@ -584,7 +607,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
     const phases = ["l1", "l2", "l3"].map((phase) => `
       <label class="check-field">
         <input type="checkbox" name="phase_${phase}" value="yes" ${(formValues[`phase_${phase}`] !== undefined ? formValues[`phase_${phase}`] === "yes" : current?.phases.includes(phase) ?? true) ? "checked" : ""}>
-        ${this._text("limit")} ${phase.toUpperCase()}
+        ${this._text("phase")} ${phase.toUpperCase()}
       </label>`).join("");
     const selectedPhases = ["l1", "l2", "l3"].filter((phase) =>
       formValues[`phase_${phase}`] !== undefined
@@ -624,7 +647,10 @@ class DynamicLoadManagementPanel extends HTMLElement {
             </select>
           </label>
           ${this._entityField("output", this._text("currentOutput"), "number", formValues.output || current?.output)}
-          ${this._entityField("enable", this._text("enableOutput"), "switch", formValues.enable || current?.enable)}
+          ${this._entityField("mode_output", this._text("modeOutput"), "select", formValues.mode_output || current?.mode_output)}
+          <label class="field">${this._text("pauseMode")}<input name="pause_mode" value="${this._escape(formValues.pause_mode ?? current?.pause_mode ?? "")}" required></label>
+          <label class="field">${this._text("activeMode")}<input name="active_mode" value="${this._escape(formValues.active_mode ?? current?.active_mode ?? "")}" required></label>
+          <p class="help">${this._text("modeOutputHelp")}</p>
           ${selectedMode === "separate_limit" ? this._entityField("requested_output", this._text("requestedOutput"), "number", formValues.requested_output || current?.requested_output) : ""}
           ${this._formActions()}
         </form>
@@ -886,6 +912,10 @@ class DynamicLoadManagementPanel extends HTMLElement {
         const minAmp = Number(values.min_amp);
         const maxAmp = Number(values.max_amp);
         if (minAmp > maxAmp) throw new Error(this._text("invalidRange"));
+        if (!values.mode_output.trim() || !values.pause_mode.trim() || !values.active_mode.trim()
+          || values.pause_mode.trim() === values.active_mode.trim()) {
+          throw new Error(this._text("modeConfigurationRequired"));
+        }
         const charger = {
           id: current?.id || values.id.trim(),
           display_name: values.display_name.trim(),
@@ -897,7 +927,9 @@ class DynamicLoadManagementPanel extends HTMLElement {
           sensors: Object.fromEntries(phases.map((phase) => [phase, values[`sensor_${phase}`].trim()])),
           mode: values.mode,
           output: values.output.trim(),
-          enable: values.enable.trim(),
+          mode_output: values.mode_output.trim(),
+          pause_mode: values.pause_mode.trim(),
+          active_mode: values.active_mode.trim(),
         };
         if (values.power_sensor.trim()) charger.power_sensor = values.power_sensor.trim();
         if (!phases.length) charger.phase_switch_threshold_w = Number(values.phase_switch_threshold_w);

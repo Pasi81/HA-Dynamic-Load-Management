@@ -1,6 +1,6 @@
 """Home Assistant-independent phase-aware allocation."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import ceil, floor, isfinite
 
 PHASES = ("l1", "l2", "l3")
@@ -135,3 +135,9 @@ def allocate(nodes, chargers, margin=1):
             if node_id in power_residual:
                 power_residual[node_id] -= allowed * PHASE_VOLTAGE * len(charger.phases)
     return result
+
+
+def allocate_maximum(nodes, chargers, margin=1):
+    """Allocate each charger's maximum current under the same shared limits."""
+    maximum_requests = [replace(charger, request=charger.max_amp) for charger in chargers]
+    return allocate(nodes, maximum_requests, margin)

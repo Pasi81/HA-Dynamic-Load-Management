@@ -5,7 +5,7 @@ import logging
 
 from homeassistant.util import dt as dt_util
 
-from .core import PHASES, Charger, Node, allocate, finite_number, infer_phase_currents
+from .core import PHASES, Charger, Node, allocate, allocate_maximum, finite_number, infer_phase_currents
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -14,6 +14,10 @@ def validate(config):
     """Validate the topology before storing or using it."""
     if not isinstance(config, dict):
         raise ValueError("Invalid configuration")
+    if not isinstance(config.get("chargers"), list):
+        raise ValueError("At least one node and a charger list are required")
+    config = dict(config)
+    config["chargers"] = [dict(charger) if isinstance(charger, dict) else charger for charger in config.get("chargers", [])]
     nodes, chargers = config.get("nodes"), config.get("chargers")
     if not isinstance(nodes, list) or not nodes or not isinstance(chargers, list):
         raise ValueError("At least one node and a charger list are required")
@@ -67,6 +71,7 @@ def validate(config):
     for charger in chargers:
         if not isinstance(charger, dict):
             raise ValueError("Invalid charger")
+        charger.pop("enable", None)
         charger_id = charger["id"]
         if not isinstance(charger_id, str) or not charger_id or charger_id in charger_ids or charger["node"] not in parents:
             raise ValueError("Invalid charger")
@@ -100,9 +105,20 @@ def validate(config):
             raise ValueError("A power sensor is required for chargers under a maximum power limit")
         if charger.get("mode") not in ("forward", "separate_limit"):
             raise ValueError("Invalid output mode")
-        configured = [(charger["output"], "number"), (charger["enable"], "switch")]
+        configured = [(charger["output"], "number")]
         if charger["mode"] == "separate_limit":
             configured.append((charger["requested_output"], "number"))
+        if charger.get("mode_output") is not None:
+            configured.append((charger["mode_output"], "select"))
+            pause_mode, active_mode = charger.get("pause_mode"), charger.get("active_mode")
+            if (
+                not isinstance(pause_mode, str) or not pause_mode.strip()
+                or not isinstance(active_mode, str) or not active_mode.strip()
+                or pause_mode.strip() == active_mode.strip()
+            ):
+                raise ValueError("Invalid charger pause or active mode")
+            charger["pause_mode"] = pause_mode.strip()
+            charger["active_mode"] = active_mode.strip()
         for entity, domain in configured:
             if not isinstance(entity, str) or not entity.startswith(domain + ".") or len(entity) <= len(domain) + 1 or entity in outputs:
                 raise ValueError("Invalid or duplicate output")
@@ -136,6 +152,7 @@ class Controller:
         self.config = validate(config)
         self.requests = {charger["id"]: 0 for charger in config["chargers"]}
         self.allowed = {charger["id"]: None for charger in config["chargers"]}
+        self.maximum_allowed = {charger["id"]: None for charger in config["chargers"]}
         self.charger_measurements = {charger["id"]: None for charger in config["chargers"]}
         self.applied_targets = None
         self.forwarded_requests = {}
@@ -242,56 +259,31 @@ class Controller:
         domain = entity_id.split(".", 1)[0]
         if domain == "number":
             await self.hass.services.async_call("number", "set_value", {"entity_id": entity_id, "value": value}, blocking=True)
-        elif domain == "switch":
-            await self.hass.services.async_call("switch", "turn_on" if value else "turn_off", {"entity_id": entity_id}, blocking=True)
+        elif domain == "select":
+            await self.hass.services.async_call("select", "select_option", {"entity_id": entity_id, "option": value}, blocking=True)
         else:
             raise ValueError("Unsupported output entity")
 
-    async def stop_all(self):
-        """Attempt every stop, even if an earlier stop fails."""
+    async def pause_all(self):
+        """Attempt to select the configured pause mode for every charger."""
         failed = []
+        missing = []
         for charger in self.config["chargers"]:
-            try:
-                await self.command(charger["enable"], False)
-            except Exception:
-                failed.append(charger["id"])
-                _LOGGER.exception("Cannot stop charger %s", charger["id"])
-        # A service call is not a physical acknowledgement.
-        self.applied_targets = None
-        self.forwarded_requests = {}
-        if failed:
-            raise RuntimeError("Cannot stop chargers: " + ", ".join(failed))
-
-    async def set_minimum_current_fallback(self):
-        """Attempt the minimum limit without exceeding each external request."""
-        sent = []
-        skipped = []
-        failed = []
-        for charger in self.config["chargers"]:
-            charger_id = charger["id"]
-            minimum = charger.get("min_amp", 6)
-            if minimum > self.requests[charger_id]:
-                skipped.append(charger_id)
-                _LOGGER.warning(
-                    "Minimum-current fallback skipped for %s: request is below min_amp",
-                    charger_id,
-                )
+            mode_output = charger.get("mode_output")
+            if mode_output is None:
+                missing.append(charger["id"])
                 continue
             try:
-                await self.command(charger["output"], minimum)
-                sent.append(charger_id)
+                await self.command(mode_output, charger["pause_mode"])
             except Exception:
-                failed.append(charger_id)
-                _LOGGER.exception("Minimum-current fallback failed for %s", charger_id)
-
-        details = []
-        if sent:
-            details.append("minimum-current command sent: " + ", ".join(sent))
-        if skipped:
-            details.append("minimum-current fallback skipped below request: " + ", ".join(skipped))
+                failed.append(charger["id"])
+                _LOGGER.exception("Cannot select pause mode for charger %s", charger["id"])
+        self.applied_targets = None
+        self.forwarded_requests = {}
+        if missing:
+            raise RuntimeError("Pause mode output is not configured for chargers: " + ", ".join(missing))
         if failed:
-            details.append("minimum-current command failed: " + ", ".join(failed))
-        return "; ".join(details)
+            raise RuntimeError("Cannot pause chargers: " + ", ".join(failed))
 
     async def shutdown(self):
         async with self.lock:
@@ -299,8 +291,9 @@ class Controller:
             self.healthy = False
             self.status = "Stopped"
             self.allowed = {charger["id"]: None for charger in self.config["chargers"]}
+            self.maximum_allowed = {charger["id"]: None for charger in self.config["chargers"]}
             try:
-                await self.stop_all()
+                await self.pause_all()
             except Exception as error:
                 self.status = "ERROR: " + str(error)
                 _LOGGER.exception("DLM shutdown failed")
@@ -311,6 +304,7 @@ class Controller:
             if self.closed:
                 return
             self.allowed = {charger["id"]: None for charger in self.config["chargers"]}
+            self.maximum_allowed = {charger["id"]: None for charger in self.config["chargers"]}
             self.charger_measurements = {charger["id"]: None for charger in self.config["chargers"]}
             try:
                 requests = self.requests.copy()
@@ -378,24 +372,40 @@ class Controller:
                         )
                     )
                 targets = allocate(nodes, chargers, self.config.get("margin", 1))
+                maximum_targets = allocate_maximum(nodes, chargers, self.config.get("margin", 1))
                 forwarded = {
                     charger["id"]: min(requests[charger["id"]], charger.get("max_amp", 16))
                     for charger in self.config["chargers"]
                     if charger["mode"] == "separate_limit"
                 }
                 self.allowed = targets
+                self.maximum_allowed = maximum_targets
+                missing_modes = [
+                    charger["id"] for charger in self.config["chargers"]
+                    if charger.get("mode_output") is None
+                ]
+                if missing_modes:
+                    raise ValueError("Pause mode output is required for chargers: " + ", ".join(missing_modes))
                 if targets != self.applied_targets or forwarded != self.forwarded_requests:
-                    await self.stop_all()
+                    await self.pause_all()
                     for charger in self.config["chargers"]:
                         target = targets[charger["id"]]
                         if charger["mode"] == "separate_limit":
-                            await self.command(charger["requested_output"], forwarded[charger["id"]])
-                            await self.command(charger["output"], target)
-                            if forwarded[charger["id"]] > 0 and target > 0:
-                                await self.command(charger["enable"], True)
+                            request = forwarded[charger["id"]]
+                            if request >= charger.get("min_amp", 6):
+                                await self.command(charger["requested_output"], request)
+                            if target > 0:
+                                await self.command(charger["output"], target)
                         elif target > 0:
                             await self.command(charger["output"], target)
-                            await self.command(charger["enable"], True)
+                    for charger in self.config["chargers"]:
+                        target = targets[charger["id"]]
+                        should_activate = target > 0 and (
+                            charger["mode"] != "separate_limit"
+                            or forwarded[charger["id"]] >= charger.get("min_amp", 6)
+                        )
+                        if should_activate:
+                            await self.command(charger["mode_output"], charger["active_mode"])
                 self.applied_targets = targets
                 self.forwarded_requests = forwarded
                 self.healthy = True
@@ -409,10 +419,7 @@ class Controller:
                 self.status = "ERROR: " + str(error)
                 _LOGGER.exception("DLM safety stop")
                 try:
-                    await self.stop_all()
-                except Exception as stop_error:
-                    self.status += "; stop failed: " + str(stop_error)
-                fallback_status = await self.set_minimum_current_fallback()
-                if fallback_status:
-                    self.status += "; " + fallback_status
+                    await self.pause_all()
+                except Exception as pause_error:
+                    self.status += "; pause failed: " + str(pause_error)
             self.notify()

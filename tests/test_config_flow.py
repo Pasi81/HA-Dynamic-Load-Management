@@ -130,17 +130,37 @@ class PanelRegistrationTests(unittest.TestCase):
             javascript_source,
         )
 
-    def test_overview_shows_calculated_maximum_current_per_charger(self):
+    def test_overview_separates_maximum_available_and_limited_current(self):
         javascript_source = (
             ROOT / "static" / "panel.js"
         ).read_text(encoding="utf-8")
         sensor_source = (ROOT / "sensor.py").read_text(encoding="utf-8")
 
         self.assertIn('"dlm_charger_id": self.charger_id', sensor_source)
-        self.assertIn('"dlm_measurement": "calculated_max_current"', sensor_source)
-        self.assertIn("_calculatedMaxCurrent(charger)", javascript_source)
-        self.assertIn('calculatedMaxCurrent: "Berechneter Maximalstrom"', javascript_source)
-        self.assertIn("this._escape(allowedValue)", javascript_source)
+        self.assertIn('"dlm_measurement": "limited_current"', sensor_source)
+        self.assertIn('"dlm_measurement": "maximum_allowed_current"', sensor_source)
+        self.assertIn("_calculatedCurrent(charger, \"maximum_allowed_current\")", javascript_source)
+        self.assertIn("_calculatedCurrent(charger, \"limited_current\")", javascript_source)
+        self.assertIn('maximumAllowedCurrent: "Max. zulässiger Strom"', javascript_source)
+        self.assertIn('limitedCurrent: "Aktuell begrenzter Strom"', javascript_source)
+        self.assertIn("this._escape(maximumValue)", javascript_source)
+        self.assertIn("this._escape(limitedValue)", javascript_source)
+
+    def test_charger_configuration_uses_select_modes_not_enable_switches(self):
+        javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
+
+        self.assertIn('this._entityField("mode_output", this._text("modeOutput"), "select"', javascript_source)
+        self.assertIn('name="pause_mode"', javascript_source)
+        self.assertIn('name="active_mode"', javascript_source)
+        self.assertIn("mode_output: values.mode_output.trim()", javascript_source)
+        self.assertNotIn('this._entityField("enable"', javascript_source)
+        self.assertNotIn('enable: values.enable.trim()', javascript_source)
+
+    def test_circuit_limits_are_described_as_hard_phase_ceilings(self):
+        javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
+
+        self.assertIn('limitHelp: "Je Stromkreis und Außenleiter separat eintragen.', javascript_source)
+        self.assertIn("zeitweilige Überlasten der Sicherungskennlinie werden nicht genutzt", javascript_source)
 
     def test_panel_uses_controller_report_timestamps_for_sensor_freshness(self):
         javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")

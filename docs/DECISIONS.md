@@ -1,5 +1,11 @@
 # Architecture Decisions
 
+# V0.3.0
+
+- Replace charger enable switches with configurable Home Assistant `select` pause/active options. Request pause before changing current-number outputs, never write 0 A or a positive fallback to those outputs, and fail closed without a configured pause mode.
+- Calculate maximum available current independently from the current external request and expose it separately from the request-limited target, using the same manufacturer-independent allocator and shared limits.
+- Treat each configured distribution phase limit as a hard current ceiling. Do not model temporary overload from circuit-breaker trip curves.
+
 # V0.2.4
 
 - Permit an empty charger phase selection only when a valid power sensor is configured. Infer L1 below a configurable per-charger threshold (default 4,000 W), and L1–L3 at or above it; calculate per-phase measured current from 230 V and round up to whole amperes for conservative load accounting.

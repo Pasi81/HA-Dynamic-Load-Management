@@ -28,7 +28,8 @@ def config(mode="forward"):
     charger = {
         "id": "car", "node": "root", "phases": ["l1"],
         "sensors": {"l1": "sensor.car"}, "mode": mode,
-        "output": "number.limit", "enable": "switch.car",
+        "output": "number.limit", "mode_output": "select.mode",
+        "pause_mode": "off", "active_mode": "smart",
     }
     if mode == "separate_limit":
         charger["requested_output"] = "number.request"
@@ -59,11 +60,11 @@ def inferred_phase_config():
 class Services:
     def __init__(self):
         self.calls = []
-        self.fail_stop = False
+        self.fail_pause = False
 
     async def async_call(self, domain, service, data, blocking):
         self.calls.append((domain, service, data))
-        if self.fail_stop and service == "turn_off":
+        if self.fail_pause and service == "select_option" and data["option"] == "off":
             raise RuntimeError("offline")
 
 
@@ -75,7 +76,7 @@ def hass():
         )
         for phase in ("l1", "l2", "l3", "car")
     }
-    for entity, state in (("switch.car", "off"), ("number.limit", "0"), ("number.request", "0")):
+    for entity, state in (("select.mode", "smart"), ("number.limit", "0"), ("number.request", "0")):
         states[entity] = types.SimpleNamespace(state=state, last_updated=now, last_reported=now, attributes={})
     for entity in ("sensor.root_power", "sensor.car_power"):
         states[entity] = types.SimpleNamespace(
@@ -145,48 +146,45 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "Stale sensor"):
             controller.read("sensor.l1", allow_negative=True)
 
-    async def test_stops_before_enabling_and_limits_request(self):
+    async def test_pauses_before_applying_target_and_activates_mode_afterward(self):
         instance = hass()
         controller = controller_module.Controller(instance, config())
         controller.requests["car"] = 16
         await controller.run()
         self.assertEqual(controller.allowed, {"car": 9})
-        self.assertEqual([call[1] for call in instance.services.calls], ["turn_off", "set_value", "turn_on"])
+        self.assertEqual(
+            [call[1] for call in instance.services.calls],
+            ["select_option", "set_value", "select_option"],
+        )
+        self.assertEqual(instance.services.calls[0][2]["option"], "off")
         self.assertEqual(instance.services.calls[1][2]["value"], 9)
+        self.assertEqual(instance.services.calls[2][2]["option"], "smart")
 
-    async def test_failed_stop_does_not_enable_but_keeps_calculated_limit(self):
+    async def test_failed_pause_does_not_apply_target_but_keeps_calculations(self):
         instance = hass()
-        instance.services.fail_stop = True
+        instance.services.fail_pause = True
         controller = controller_module.Controller(instance, config())
         controller.requests["car"] = 16
         with self.assertLogs("dlm_test.controller", level="ERROR"):
             await controller.run()
         self.assertFalse(controller.healthy)
         self.assertEqual(controller.allowed["car"], 9)
-        self.assertNotIn("turn_on", [call[1] for call in instance.services.calls])
-        self.assertIn(
-            ("number", "set_value", {"entity_id": "number.limit", "value": 6}),
+        self.assertEqual(controller.maximum_allowed["car"], 9)
+        self.assertNotIn("set_value", [call[1] for call in instance.services.calls])
+
+    async def test_errors_pause_by_mode_without_writing_zero_or_fallback_current(self):
+        instance = hass()
+        instance.states["sensor.l1"].state = "unavailable"
+        controller = controller_module.Controller(instance, config())
+
+        with self.assertLogs("dlm_test.controller", level="ERROR"):
+            await controller.run()
+
+        self.assertIsNone(controller.allowed["car"])
+        self.assertEqual(
             [(domain, service, data) for domain, service, data in instance.services.calls],
+            [("select", "select_option", {"entity_id": "select.mode", "option": "off"})],
         )
-
-    async def test_minimum_fallback_never_exceeds_request(self):
-        for request, expected in ((8, 6), (5, None)):
-            with self.subTest(request=request):
-                instance = hass()
-                instance.states["sensor.l1"].state = "unavailable"
-                controller = controller_module.Controller(instance, config())
-                controller.requests["car"] = request
-
-                with self.assertLogs("dlm_test.controller", level="ERROR"):
-                    await controller.run()
-
-                limits = [
-                    data["value"]
-                    for _, service, data in instance.services.calls
-                    if service == "set_value" and data["entity_id"] == "number.limit"
-                ]
-                self.assertEqual(limits, [] if expected is None else [expected])
-                self.assertIsNone(controller.allowed["car"])
 
     async def test_stale_or_wrong_unit_stops(self):
         for kind in ("stale", "unit"):
@@ -201,7 +199,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertLogs("dlm_test.controller", level="ERROR"):
                     await controller.run()
                 self.assertFalse(controller.healthy)
-                self.assertEqual(instance.services.calls[0][1], "turn_off")
+                self.assertEqual(instance.services.calls[0][1], "select_option")
 
     async def test_negative_distribution_current_is_supported(self):
         instance = hass()
@@ -240,6 +238,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(controller.healthy)
         self.assertEqual(controller.allowed, {"car": 16})
+        self.assertEqual(controller.maximum_allowed, {"car": 16})
         self.assertIn("0 A assumed for charger sensors: car (L1)", controller.status)
 
     async def test_stale_or_wrong_unit_charger_measurements_use_conservative_zero(self):
@@ -260,7 +259,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(controller.healthy)
                 self.assertEqual(controller.allowed, {"car": 9})
 
-    async def test_separate_limit_can_exceed_zero_request_without_enabling_charger(self):
+    async def test_separate_limit_can_exceed_zero_request_while_paused(self):
         instance = hass()
         controller = controller_module.Controller(instance, config("separate_limit"))
 
@@ -269,15 +268,24 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(controller.healthy)
         self.assertEqual(controller.requests["car"], 0)
         self.assertEqual(controller.allowed["car"], 9)
-        self.assertIn(
-            ("number", "set_value", {"entity_id": "number.request", "value": 0}),
-            [(domain, service, data) for domain, service, data in instance.services.calls],
-        )
+        self.assertEqual(controller.maximum_allowed["car"], 9)
+        self.assertNotIn("number.request", [call[2].get("entity_id") for call in instance.services.calls])
         self.assertIn(
             ("number", "set_value", {"entity_id": "number.limit", "value": 9}),
             [(domain, service, data) for domain, service, data in instance.services.calls],
         )
-        self.assertNotIn("turn_on", [call[1] for call in instance.services.calls])
+        self.assertNotIn("smart", [call[2].get("option") for call in instance.services.calls])
+
+    async def test_separate_limit_does_not_activate_below_minimum_request(self):
+        instance = hass()
+        controller = controller_module.Controller(instance, config("separate_limit"))
+        controller.requests["car"] = 5
+
+        await controller.run()
+
+        self.assertEqual(controller.allowed["car"], 9)
+        self.assertNotIn("number.request", [call[2].get("entity_id") for call in instance.services.calls])
+        self.assertNotIn("smart", [call[2].get("option") for call in instance.services.calls])
 
     async def test_unavailable_output_fails_without_enabling(self):
         instance = hass()
@@ -287,7 +295,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("dlm_test.controller", level="ERROR"):
             await controller.run()
         self.assertFalse(controller.healthy)
-        self.assertNotIn("turn_on", [call[1] for call in instance.services.calls])
+        self.assertNotIn("smart", [call[2].get("option") for call in instance.services.calls])
 
     async def test_power_limit_caps_current_after_measured_base_load(self):
         instance = hass()
@@ -336,7 +344,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(controller.healthy)
         self.assertIsNone(controller.allowed["car"])
-        self.assertEqual(instance.services.calls[0][1], "turn_off")
+        self.assertEqual(instance.services.calls[0][1], "select_option")
 
     async def test_stale_or_wrong_unit_distribution_power_fails_closed(self):
         for kind in ("stale", "unit"):
@@ -378,6 +386,42 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
                     if service == "set_value" and data["entity_id"] == "number.request"]
         self.assertEqual(requests, [12, 14])
         self.assertEqual(controller.allowed["car"], 9)
+
+    async def test_maximum_current_is_available_independently_of_request(self):
+        instance = hass()
+        controller = controller_module.Controller(instance, config())
+        controller.requests["car"] = 6
+
+        await controller.run()
+
+        self.assertEqual(controller.allowed["car"], 6)
+        self.assertEqual(controller.maximum_allowed["car"], 9)
+
+    async def test_missing_pause_mode_prevents_number_commands(self):
+        instance = hass()
+        topology = config()
+        topology["chargers"][0].pop("mode_output")
+        controller = controller_module.Controller(instance, topology)
+        controller.requests["car"] = 16
+
+        with self.assertLogs("dlm_test.controller", level="ERROR"):
+            await controller.run()
+
+        self.assertFalse(controller.healthy)
+        self.assertEqual(controller.allowed["car"], 9)
+        self.assertEqual(controller.maximum_allowed["car"], 9)
+        self.assertNotIn("set_value", [call[1] for call in instance.services.calls])
+
+    async def test_zero_target_pauses_without_writing_zero_to_number_entity(self):
+        instance = hass()
+        controller = controller_module.Controller(instance, config())
+
+        await controller.run()
+
+        self.assertEqual(controller.allowed["car"], 0)
+        self.assertEqual(controller.maximum_allowed["car"], 9)
+        self.assertNotIn("set_value", [call[1] for call in instance.services.calls])
+        self.assertEqual(instance.services.calls[0][2]["option"], "off")
 
     async def test_shutdown_prevents_queued_restart(self):
         instance = hass()
@@ -429,6 +473,20 @@ class ValidationTests(unittest.TestCase):
         topology = config()
         topology["chargers"][0]["priority"] = "high"
         with self.assertRaises(ValueError):
+            controller_module.validate(topology)
+
+    def test_select_pause_mode_is_validated_and_legacy_switch_is_removed(self):
+        topology = config()
+        topology["chargers"][0]["enable"] = "switch.legacy"
+
+        validated = controller_module.validate(topology)
+
+        self.assertNotIn("enable", validated["chargers"][0])
+        self.assertEqual(validated["chargers"][0]["mode_output"], "select.mode")
+
+        topology = config()
+        topology["chargers"][0]["pause_mode"] = "smart"
+        with self.assertRaisesRegex(ValueError, "pause or active mode"):
             controller_module.validate(topology)
 
     def test_power_limit_requires_distribution_and_charger_sensors(self):

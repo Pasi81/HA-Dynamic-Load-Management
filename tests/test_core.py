@@ -66,6 +66,17 @@ class AllocationTests(unittest.TestCase):
     def test_fractional_request_is_never_rounded_up(self):
         self.assertEqual(core.allocate([node()], [charger(request=6.9)], margin=0), {"one": 6})
 
+    def test_maximum_allocation_ignores_request_but_preserves_shared_capacity(self):
+        limited = node(limit=10)
+        first = charger("first", request=6, priority=1)
+        second = charger("second", request=6, priority=2)
+
+        self.assertEqual(core.allocate([limited], [first, second], margin=1), {"first": 6, "second": 0})
+        self.assertEqual(core.allocate_maximum([limited], [first, second], margin=1), {
+            "first": 9,
+            "second": 0,
+        })
+
     def test_cycles_and_unknown_parent_rejected(self):
         for nodes in ([node(parent="missing")], [node(parent="root")]):
             with self.subTest(nodes=nodes), self.assertRaises(ValueError):
