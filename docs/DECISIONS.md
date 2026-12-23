@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+# V0.4.0
+
+- Allocate whole-amp minimums first for chargers whose allocation request reaches the minimum, subject to all hierarchical phase and power limits. When all minimums do not fit, grant complete minimums in priority/ID order, then distribute remaining capacity by priority; never issue a positive below-minimum allocation.
+
 # V0.3.1
 
 - Do not require or control an additional charger switch/select entity. Use only current-number outputs and request 0 A for a zero target or controller error; if the number entity rejects zero, report the error and do not send a positive fallback.

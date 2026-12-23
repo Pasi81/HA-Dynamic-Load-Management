@@ -117,23 +117,54 @@ def allocate(nodes, chargers, margin=1):
             base_load = measured - existing_ev
             residual[node.id, phase] = maximum - base_load - margin
 
-    result = {charger.id: 0 for charger in chargers}
-    for charger in sorted(chargers, key=lambda item: (item.priority, item.id)):
+    ordered = sorted(chargers, key=lambda item: (item.priority, item.id))
+    result = {charger.id: 0 for charger in ordered}
+
+    def available_amps(charger):
         available = [residual[node_id, phase] for node_id in paths[charger.node] for phase in charger.phases]
         available_power_amps = [
             power_residual[node_id] / (PHASE_VOLTAGE * len(charger.phases))
             for node_id in paths[charger.node]
             if node_id in power_residual
         ]
-        allowed = max(0, floor(min(charger.request, charger.max_amp, *available, *available_power_amps)))
-        if allowed < charger.min_amp:
-            continue
-        result[charger.id] = allowed
+        return available, available_power_amps
+
+    def consume(charger, amps):
         for node_id in paths[charger.node]:
             for phase in charger.phases:
-                residual[node_id, phase] -= allowed
+                residual[node_id, phase] -= amps
             if node_id in power_residual:
-                power_residual[node_id] -= allowed * PHASE_VOLTAGE * len(charger.phases)
+                power_residual[node_id] -= amps * PHASE_VOLTAGE * len(charger.phases)
+
+    for charger in ordered:
+        minimum = ceil(charger.min_amp)
+        if charger.request < minimum or charger.max_amp < minimum:
+            continue
+        available, available_power_amps = available_amps(charger)
+        possible = max(0, floor(min(
+            charger.request,
+            charger.max_amp,
+            *available,
+            *available_power_amps,
+        )))
+        if possible < minimum:
+            continue
+        result[charger.id] = minimum
+        consume(charger, minimum)
+
+    for charger in ordered:
+        allocated = result[charger.id]
+        if allocated == 0:
+            continue
+        available, available_power_amps = available_amps(charger)
+        remaining_request = min(charger.request, charger.max_amp) - allocated
+        additional = max(0, floor(min(
+            remaining_request,
+            *available,
+            *available_power_amps,
+        )))
+        result[charger.id] += additional
+        consume(charger, additional)
     return result
 
 

@@ -2,9 +2,9 @@
 
 # Dynamic Load Management
 
-Version: V0.3.1
+Version: V0.4.0
 
-Herstellerunabhängiger, phasengenauer und kaskadierbarer Lastmanagement-Prototyp für Home Assistant. Er verteilt externe Ladewünsche nach Priorität auf mehrere Ladestationen und berücksichtigt die Stromgrenzen jeder übergeordneten Verteilung.
+Herstellerunabhängiger, phasengenauer und kaskadierbarer Lastmanagement-Prototyp für Home Assistant. Er verteilt externe Ladewünsche nach dem Mindeststromprinzip: Zuerst erhalten alle anfordernden Ladestationen ihren Mindeststrom, danach wird verbleibende Kapazität nach Priorität verteilt. Reicht die Kapazität nicht für alle Mindestströme, entscheidet die Priorität über die vollständig gewährten Mindestströme.
 
 > **Experimentell: nicht als alleiniger Überlastschutz verwenden.** Die Integration ist keine zertifizierte Schutzeinrichtung. Weder physische Schaltbestätigung noch Hardware-Watchdog, reale Wallboxen oder ein Betrieb bei Home-Assistant-Ausfall wurden validiert. Eine unabhängige elektrische Schutzeinrichtung ist erforderlich. Vor jedem praktischen Einsatz [Sicherheitshinweise](docs/SAFETY.md) beachten und eine Elektrofachkraft hinzuziehen.
 

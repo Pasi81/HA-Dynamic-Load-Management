@@ -13,6 +13,7 @@
 - Show live per-phase current measurements against configured limits in the panel, and clearly identify unavailable, invalid, or stale readings.
 - Show the controller-calculated maximum available current separately from the request-limited target and measured charger current.
 - Configure hard current safety ceilings independently for each distribution node and phase; do not infer timed overload capacity from breaker curves.
+- Allocate minimum current to every charger with a sufficient request before distributing remaining phase/power headroom by priority; if all minimums cannot fit, award complete minimums in priority order and allocate no below-minimum positive current.
 - Do not estimate electrical power from current readings when no power measurement is configured. When a power limit is configured, explicitly use the nominal 230 V-per-phase current-to-power model for requested charger current.
 - Allow users to edit distribution and charger display names without changing stable internal IDs or Home Assistant entity IDs.
 - Allow entity IDs in setup fields to be typed or pasted, with autocomplete suggestions filtered by entity domain.

@@ -61,7 +61,39 @@ class AllocationTests(unittest.TestCase):
 
     def test_priority_and_minimum(self):
         chargers = [charger("later", priority=2), charger("first", priority=1)]
-        self.assertEqual(core.allocate([node(limit=20)], chargers, margin=1), {"later": 0, "first": 16})
+        self.assertEqual(core.allocate([node(limit=20)], chargers, margin=1), {"later": 6, "first": 13})
+
+    def test_requesting_chargers_get_minimum_before_priority_extras(self):
+        chargers = [
+            charger("first", phases=("l1",), priority=1),
+            charger("second", phases=("l1",), priority=2),
+            charger("third", phases=("l1",), priority=3),
+        ]
+
+        result = core.allocate([node(limit=32, measured=8)], chargers, margin=1)
+
+        self.assertEqual(result, {"first": 11, "second": 6, "third": 6})
+
+    def test_charger_without_a_request_does_not_reserve_minimum_current(self):
+        chargers = [
+            charger("first", phases=("l1",), priority=1),
+            charger("second", phases=("l1",), priority=2),
+            charger("idle", phases=("l1",), request=0, priority=3),
+        ]
+
+        result = core.allocate([node(limit=32, measured=8)], chargers, margin=1)
+
+        self.assertEqual(result, {"first": 16, "second": 7, "idle": 0})
+
+    def test_insufficient_capacity_grants_complete_minimums_by_priority(self):
+        chargers = [
+            charger("first", phases=("l1",), priority=1),
+            charger("second", phases=("l1",), priority=2),
+        ]
+
+        result = core.allocate([node(limit=10)], chargers, margin=1)
+
+        self.assertEqual(result, {"first": 9, "second": 0})
 
     def test_fractional_request_is_never_rounded_up(self):
         self.assertEqual(core.allocate([node()], [charger(request=6.9)], margin=0), {"one": 6})

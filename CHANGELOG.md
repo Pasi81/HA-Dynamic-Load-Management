@@ -1,5 +1,11 @@
 # Changelog
 
+# V0.4.0
+
+### Changed
+
+- Allocate each requesting charger's minimum current before assigning remaining phase and power headroom by priority. If all minimums cannot fit, grant complete minimums in priority order and assign 0 A to chargers whose minimum cannot be met.
+
 # V0.3.1
 
 ### Changed

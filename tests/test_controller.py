@@ -263,6 +263,43 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(controller.maximum_allowed, {"car": 16})
         self.assertIn("0 A assumed for charger sensors: car (L1)", controller.status)
 
+    async def test_shared_headroom_gives_each_requesting_charger_its_minimum_first(self):
+        instance = hass()
+        instance.states["sensor.l1"].state = "8"
+        topology = config()
+        topology["nodes"][0]["limits"] = dict.fromkeys(("l1", "l2", "l3"), 32)
+        topology["chargers"] = []
+        for charger_id, priority in (("first", 1), ("second", 2), ("third", 3)):
+            sensor = f"sensor.{charger_id}"
+            output = f"number.limit_{charger_id}"
+            instance.states[sensor] = types.SimpleNamespace(
+                state="0", last_updated=datetime.now(timezone.utc), last_reported=datetime.now(timezone.utc),
+                attributes={"unit_of_measurement": "A"},
+            )
+            instance.states[output] = types.SimpleNamespace(
+                state="0", last_updated=datetime.now(timezone.utc), last_reported=datetime.now(timezone.utc),
+                attributes={},
+            )
+            topology["chargers"].append({
+                "id": charger_id,
+                "node": "root",
+                "phases": ["l1"],
+                "sensors": {"l1": sensor},
+                "mode": "forward",
+                "output": output,
+                "priority": priority,
+            })
+
+        controller = controller_module.Controller(instance, topology)
+        controller.requests.update({"first": 16, "second": 16, "third": 16})
+
+        await controller.run()
+
+        expected = {"first": 11, "second": 6, "third": 6}
+        self.assertTrue(controller.healthy)
+        self.assertEqual(controller.allowed, expected)
+        self.assertEqual(controller.maximum_allowed, expected)
+
     async def test_stale_or_wrong_unit_charger_measurements_use_conservative_zero(self):
         for kind in ("stale", "unit"):
             with self.subTest(kind=kind):
