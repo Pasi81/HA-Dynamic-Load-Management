@@ -87,11 +87,6 @@ class DynamicLoadManagementPanel extends HTMLElement {
       chargerSensor: "Strommesssensor der Ladestation",
       currentOutput: "Zahlen-Entität für den zulässigen Ladestrom",
       requestedOutput: "Zahlen-Entität für den externen Ladewunsch",
-      modeOutput: "Select-Entität für Wallbox-Betriebsmodus",
-      pauseMode: "Option zum Pausieren (exakter Select-Wert)",
-      activeMode: "Option zum Aktivieren (exakter Select-Wert)",
-      modeOutputHelp: "Erforderlich, damit DLM bei 0 A oder Fehlern pausieren kann. Eine Select-Serviceannahme bestätigt keine physische Pause.",
-      modeConfigurationRequired: "Bitte eine Select-Entität sowie unterschiedliche Pause- und Aktiv-Optionen angeben.",
       noNodes: "Noch keine Stromverteilung eingerichtet.",
       noChargers: "In dieser Stromverteilung sind noch keine Ladestationen eingerichtet.",
       none: "Keine",
@@ -169,11 +164,6 @@ class DynamicLoadManagementPanel extends HTMLElement {
       chargerSensor: "Charging station current measurement sensor",
       currentOutput: "Number entity for the permitted charging current",
       requestedOutput: "Number entity for the external charging request",
-      modeOutput: "Select entity for charger operating mode",
-      pauseMode: "Pause option (exact select value)",
-      activeMode: "Active option (exact select value)",
-      modeOutputHelp: "Required so DLM can pause at 0 A or on errors. A successful select service does not confirm a physical pause.",
-      modeConfigurationRequired: "Provide a select entity and different pause and active options.",
       noNodes: "No electrical distributions have been set up yet.",
       noChargers: "No charging stations have been added to this distribution yet.",
       none: "None",
@@ -215,7 +205,6 @@ class DynamicLoadManagementPanel extends HTMLElement {
       "A power sensor is required for a maximum power limit": "powerSensorRequired",
       "A power sensor is required for chargers under a maximum power limit": "chargerPowerSensorsRequired",
       "Duplicate power sensor": "duplicatePowerSensor",
-      "Invalid charger pause or active mode": "modeConfigurationRequired",
     };
     return translations[message] ? this._text(translations[message]) : message;
   }
@@ -647,10 +636,6 @@ class DynamicLoadManagementPanel extends HTMLElement {
             </select>
           </label>
           ${this._entityField("output", this._text("currentOutput"), "number", formValues.output || current?.output)}
-          ${this._entityField("mode_output", this._text("modeOutput"), "select", formValues.mode_output || current?.mode_output)}
-          <label class="field">${this._text("pauseMode")}<input name="pause_mode" value="${this._escape(formValues.pause_mode ?? current?.pause_mode ?? "")}" required></label>
-          <label class="field">${this._text("activeMode")}<input name="active_mode" value="${this._escape(formValues.active_mode ?? current?.active_mode ?? "")}" required></label>
-          <p class="help">${this._text("modeOutputHelp")}</p>
           ${selectedMode === "separate_limit" ? this._entityField("requested_output", this._text("requestedOutput"), "number", formValues.requested_output || current?.requested_output) : ""}
           ${this._formActions()}
         </form>
@@ -912,10 +897,6 @@ class DynamicLoadManagementPanel extends HTMLElement {
         const minAmp = Number(values.min_amp);
         const maxAmp = Number(values.max_amp);
         if (minAmp > maxAmp) throw new Error(this._text("invalidRange"));
-        if (!values.mode_output.trim() || !values.pause_mode.trim() || !values.active_mode.trim()
-          || values.pause_mode.trim() === values.active_mode.trim()) {
-          throw new Error(this._text("modeConfigurationRequired"));
-        }
         const charger = {
           id: current?.id || values.id.trim(),
           display_name: values.display_name.trim(),
@@ -927,9 +908,6 @@ class DynamicLoadManagementPanel extends HTMLElement {
           sensors: Object.fromEntries(phases.map((phase) => [phase, values[`sensor_${phase}`].trim()])),
           mode: values.mode,
           output: values.output.trim(),
-          mode_output: values.mode_output.trim(),
-          pause_mode: values.pause_mode.trim(),
-          active_mode: values.active_mode.trim(),
         };
         if (values.power_sensor.trim()) charger.power_sensor = values.power_sensor.trim();
         if (!phases.length) charger.phase_switch_threshold_w = Number(values.phase_switch_threshold_w);

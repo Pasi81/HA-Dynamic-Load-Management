@@ -146,13 +146,13 @@ class PanelRegistrationTests(unittest.TestCase):
         self.assertIn("this._escape(maximumValue)", javascript_source)
         self.assertIn("this._escape(limitedValue)", javascript_source)
 
-    def test_charger_configuration_uses_select_modes_not_enable_switches(self):
+    def test_charger_configuration_uses_current_numbers_without_mode_entities(self):
         javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
 
-        self.assertIn('this._entityField("mode_output", this._text("modeOutput"), "select"', javascript_source)
-        self.assertIn('name="pause_mode"', javascript_source)
-        self.assertIn('name="active_mode"', javascript_source)
-        self.assertIn("mode_output: values.mode_output.trim()", javascript_source)
+        self.assertIn('this._entityField("output", this._text("currentOutput"), "number"', javascript_source)
+        self.assertNotIn("mode_output", javascript_source)
+        self.assertNotIn("pause_mode", javascript_source)
+        self.assertNotIn("active_mode", javascript_source)
         self.assertNotIn('this._entityField("enable"', javascript_source)
         self.assertNotIn('enable: values.enable.trim()', javascript_source)
 

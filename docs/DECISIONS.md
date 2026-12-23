@@ -1,5 +1,9 @@
 # Architecture Decisions
 
+# V0.3.1
+
+- Do not require or control an additional charger switch/select entity. Use only current-number outputs and request 0 A for a zero target or controller error; if the number entity rejects zero, report the error and do not send a positive fallback.
+
 # V0.3.0
 
 - Replace charger enable switches with configurable Home Assistant `select` pause/active options. Request pause before changing current-number outputs, never write 0 A or a positive fallback to those outputs, and fail closed without a configured pause mode.

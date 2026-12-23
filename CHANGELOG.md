@@ -1,5 +1,11 @@
 # Changelog
 
+# V0.3.1
+
+### Changed
+
+- Remove the added charger `select` mode input. Control chargers only through the existing current-number outputs; request 0 A to pause and report when a number entity rejects it, without a positive fallback.
+
 # V0.3.0
 
 ### Changed

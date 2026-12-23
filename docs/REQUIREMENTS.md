@@ -3,7 +3,7 @@
 - Receive charging requests from external applications and keep them separate from allocated currents.
 - Never forward a charging request above the external request; in separate-limit mode, allow the independent current ceiling to exceed the request while keeping the request unchanged and allocating shared headroom safely.
 - Support multiple distributions and chargers, including single- and three-phase configurations.
-- Interface through manufacturer-independent Home Assistant sensors, numbers and select entities.
+- Interface through manufacturer-independent Home Assistant sensors and number entities.
 - Determine measurement freshness from Home Assistant's last state report, including reports where the sensor value is unchanged.
 - Accept signed net-current measurements for electrical distributions (positive import, negative export). For explicitly selected charger phases, use nonnegative charger-current measurements when valid; conservatively use 0 A and report missing, invalid, or stale charger readings.
 - Optionally enforce hierarchical maximum active power limits using separate distribution and charger watt sensors, alongside phase-current limits.
@@ -16,6 +16,6 @@
 - Do not estimate electrical power from current readings when no power measurement is configured. When a power limit is configured, explicitly use the nominal 230 V-per-phase current-to-power model for requested charger current.
 - Allow users to edit distribution and charger display names without changing stable internal IDs or Home Assistant entity IDs.
 - Allow entity IDs in setup fields to be typed or pasted, with autocomplete suggestions filtered by entity domain.
-- Reject invalid or unavailable distribution measurements and request each charger's configured pause mode on errors.
-- Never write zero or a positive fallback to current-number entities when pausing; use the configured select pause option, and report when pause control is missing or fails.
+- Reject invalid or unavailable distribution measurements and attempt to set every charger current output to 0 A on errors.
+- Do not send a positive fallback if a number entity rejects 0 A; report the failure explicitly and do not claim a physical pause.
 - Explicitly document safety limitations and do not replace independent electrical protection.
