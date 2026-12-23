@@ -1,5 +1,13 @@
 # Changelog
 
+# V0.5.0
+
+### Added
+
+- Add optional manufacturer-independent pause/resume actions per charger for existing Home Assistant button, select, or switch entities; current-number output remains the required control interface.
+- Add fresh current/power feedback confirmation after reductions. Hold released capacity from redistribution until the measured reduction remains within tolerance for the configured duration; keep increases blocked on missing, stale, above-target, or timed-out feedback.
+- Show per-charger action and confirmation state in the live overview, and expose confirmation duration and timeout settings.
+
 # V0.4.0
 
 ### Changed

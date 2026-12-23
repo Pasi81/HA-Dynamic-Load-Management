@@ -67,7 +67,7 @@ def validate(config):
     power_limited_nodes = {
         node["id"] for node in nodes if node.get("max_power_w") is not None
     }
-    charger_ids, outputs = set(), set()
+    charger_ids, outputs, action_entities = set(), set(), set()
     for charger in chargers:
         if not isinstance(charger, dict):
             raise ValueError("Invalid charger")
@@ -104,6 +104,19 @@ def validate(config):
             current_node = parents[current_node]
         if current_node is not None and power_sensor is None:
             raise ValueError("A power sensor is required for chargers under a maximum power limit")
+        feedback_source = charger.get("feedback_source", "current" if phases else "power")
+        if feedback_source not in ("current", "power"):
+            raise ValueError("Invalid charger feedback source")
+        if feedback_source == "current" and not phases:
+            raise ValueError("Current feedback requires selected charger phases")
+        if feedback_source == "power" and power_sensor is None:
+            raise ValueError("Power feedback requires a charger power sensor")
+        feedback_tolerance = charger.get(
+            "feedback_tolerance_a" if feedback_source == "current" else "feedback_tolerance_w",
+            0.5 if feedback_source == "current" else 50,
+        )
+        if not finite_number(feedback_tolerance) or feedback_tolerance < 0:
+            raise ValueError("Invalid charger feedback tolerance")
         if charger.get("mode") not in ("forward", "separate_limit"):
             raise ValueError("Invalid output mode")
         configured = [(charger["output"], "number")]
@@ -119,10 +132,45 @@ def validate(config):
         priority = charger.get("priority", 1)
         if not isinstance(priority, int) or isinstance(priority, bool):
             raise ValueError("Invalid priority")
-    for name, default, minimum in (("margin", 1, 0), ("interval", 5, 1), ("max_age", 60, 1)):
+        control_type = charger.get("control_type", "none")
+        if control_type not in ("none", "button", "select", "switch"):
+            raise ValueError("Invalid charger control type")
+        if control_type != "none":
+            domain = control_type
+            pause_entity, resume_entity = charger.get("pause_entity"), charger.get("resume_entity")
+            for entity in set((pause_entity, resume_entity)):
+                if (
+                    not isinstance(entity, str)
+                    or not entity.startswith(domain + ".")
+                    or len(entity) <= len(domain) + 1
+                    or entity in action_entities
+                ):
+                    raise ValueError("Invalid or duplicate charger control entity")
+                action_entities.add(entity)
+            if control_type == "button" and pause_entity == resume_entity:
+                raise ValueError("Pause and resume buttons must be different entities")
+            if control_type == "select":
+                pause_option, resume_option = charger.get("pause_option"), charger.get("resume_option")
+                if (
+                    not isinstance(pause_option, str)
+                    or not pause_option.strip()
+                    or not isinstance(resume_option, str)
+                    or not resume_option.strip()
+                    or pause_option == resume_option
+                ):
+                    raise ValueError("Invalid charger select options")
+    for name, default, minimum in (
+        ("margin", 1, 0),
+        ("interval", 5, 1),
+        ("max_age", 60, 1),
+        ("confirmation_duration_s", 10, 1),
+        ("confirmation_timeout_s", 120, 1),
+    ):
         value = config.get(name, default)
         if not finite_number(value) or value < minimum:
             raise ValueError("Invalid " + name)
+    if config.get("confirmation_timeout_s", 120) < config.get("confirmation_duration_s", 10):
+        raise ValueError("Confirmation timeout must be at least the confirmation duration")
     return config
 
 
@@ -144,8 +192,14 @@ class Controller:
         self.allowed = {charger["id"]: None for charger in config["chargers"]}
         self.maximum_allowed = {charger["id"]: None for charger in config["chargers"]}
         self.charger_measurements = {charger["id"]: None for charger in config["chargers"]}
+        self.charger_control_states = {
+            charger["id"]: {"state": "not_evaluated"} for charger in config["chargers"]
+        }
         self.applied_targets = None
         self.forwarded_requests = {}
+        self.pending_confirmations = {}
+        self.paused_by_dlm = set()
+        self.control_initialized = set()
         self.healthy = False
         self.status = "Not evaluated"
         self.entities = []
@@ -252,6 +306,113 @@ class Controller:
             )
             return 0, str(error)
 
+    def read_confirmation_feedback(self, charger):
+        """Read the selected physical feedback source without a success-shaped fallback."""
+        source = charger.get("feedback_source", "current" if charger["phases"] else "power")
+        if source == "current":
+            return {
+                "source": "current",
+                "values": {phase: self.read(entity_id) for phase, entity_id in charger["sensors"].items()},
+                "phases": tuple(charger["phases"]),
+            }
+        power = self.read_power(charger["power_sensor"])
+        phases = tuple(charger["phases"])
+        if not phases:
+            phases, _ = infer_phase_currents(
+                power,
+                charger.get("phase_switch_threshold_w", 4000),
+            )
+        return {"source": "power", "value": power, "phases": phases}
+
+    def feedback_within_target(self, charger, feedback, target):
+        """Return whether fresh measured draw is within the commanded current ceiling."""
+        if feedback is None:
+            return None
+        if feedback["source"] == "current":
+            tolerance = charger.get("feedback_tolerance_a", 0.5)
+            return all(value <= target + tolerance for value in feedback["values"].values())
+        tolerance = charger.get("feedback_tolerance_w", 50)
+        allowed_power = target * 230 * len(feedback["phases"]) + tolerance
+        return feedback["value"] <= allowed_power
+
+    def update_confirmation_states(self, targets, baseline_targets, feedback, feedback_errors):
+        """Track measured reductions and report which targets still hold shared capacity."""
+        now = dt_util.utcnow()
+        pending = set()
+        confirmation_duration = self.config.get("confirmation_duration_s", 10)
+        confirmation_timeout = self.config.get("confirmation_timeout_s", 120)
+
+        for charger in self.config["chargers"]:
+            charger_id = charger["id"]
+            target = targets[charger_id]
+            measured_within = self.feedback_within_target(
+                charger,
+                feedback.get(charger_id),
+                target,
+            )
+            previous = baseline_targets[charger_id]
+            needs_confirmation = (
+                target < previous
+                or measured_within is False
+                or (target == 0 and measured_within is None)
+            )
+            state = self.pending_confirmations.get(charger_id)
+            if state is not None or needs_confirmation:
+                if state is None or state["target"] != target:
+                    state = {"target": target, "started_at": now, "below_since": None}
+                    self.pending_confirmations[charger_id] = state
+                if measured_within:
+                    if state["below_since"] is None:
+                        state["below_since"] = now
+                    elapsed_below = (now - state["below_since"]).total_seconds()
+                    if elapsed_below >= confirmation_duration:
+                        self.pending_confirmations.pop(charger_id, None)
+                        final_state = "stopped_confirmed" if target == 0 else "reduction_confirmed"
+                        self.charger_control_states[charger_id] = {
+                            "state": final_state,
+                            "target": target,
+                            "feedback": feedback.get(charger_id),
+                        }
+                        continue
+                else:
+                    state["below_since"] = None
+
+                pending.add(charger_id)
+                timed_out = (now - state["started_at"]).total_seconds() >= confirmation_timeout
+                if timed_out:
+                    status = "confirmation_timeout"
+                elif measured_within is None:
+                    status = "feedback_unavailable"
+                elif measured_within:
+                    status = "confirming_reduction"
+                elif target == 0:
+                    status = "stopping"
+                else:
+                    status = "confirming_reduction"
+                self.charger_control_states[charger_id] = {
+                    "state": status,
+                    "target": target,
+                    "feedback": feedback.get(charger_id),
+                    "error": feedback_errors.get(charger_id),
+                }
+                continue
+
+            if measured_within is None:
+                status = "feedback_unavailable"
+            elif target == 0:
+                status = "stopped_confirmed"
+            elif self.feedback_within_target(charger, feedback[charger_id], 0):
+                status = "awaiting_vehicle"
+            else:
+                status = "within_limit"
+            self.charger_control_states[charger_id] = {
+                "state": status,
+                "target": target,
+                "feedback": feedback.get(charger_id),
+                "error": feedback_errors.get(charger_id),
+            }
+        return pending
+
     async def command(self, entity_id, value):
         state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unknown", "unavailable", "none", ""):
@@ -262,10 +423,54 @@ class Controller:
         else:
             raise ValueError("Unsupported output entity")
 
+    async def control_action(self, charger, action):
+        """Call a configured manufacturer-independent Home Assistant pause/resume action."""
+        control_type = charger.get("control_type", "none")
+        if control_type == "none":
+            return
+        entity_id = charger[f"{action}_entity"]
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("unknown", "unavailable", "none", ""):
+            raise ValueError("Missing or unavailable charger control entity: " + entity_id)
+        if control_type == "button":
+            domain, service = "button", "press"
+            data = {"entity_id": entity_id}
+        elif control_type == "select":
+            domain, service = "select", "select_option"
+            data = {
+                "entity_id": entity_id,
+                "option": charger[f"{action}_option"],
+            }
+        elif control_type == "switch":
+            domain = "switch"
+            service = "turn_off" if action == "pause" else "turn_on"
+            data = {"entity_id": entity_id}
+        else:
+            raise ValueError("Unsupported charger control type")
+        await self.hass.services.async_call(domain, service, data, blocking=True)
+
     async def set_zero_current(self):
         """Attempt to set every charger current output to zero."""
         failed = []
         for charger in self.config["chargers"]:
+            action_succeeded = False
+            if charger.get("control_type", "none") != "none":
+                try:
+                    await self.control_action(charger, "pause")
+                    self.paused_by_dlm.add(charger["id"])
+                    self.control_initialized.add(charger["id"])
+                    action_succeeded = True
+                except Exception:
+                    failed.append(charger["id"])
+                    _LOGGER.exception("Cannot pause charger %s", charger["id"])
+            output_state = self.hass.states.get(charger["output"])
+            output_minimum = output_state.attributes.get("min", 0) if output_state is not None else 0
+            if (
+                action_succeeded
+                and finite_number(output_minimum)
+                and output_minimum > 0
+            ):
+                continue
             try:
                 await self.command(charger["output"], 0)
             except Exception:
@@ -310,11 +515,18 @@ class Controller:
                 chargers = []
                 measurement_fallbacks = []
                 power_fallbacks = []
+                feedback = {}
+                feedback_errors = {}
                 power_limited_nodes = {
                     node["id"] for node in self.config["nodes"] if node.get("max_power_w") is not None
                 }
                 parents = {node["id"]: node.get("parent") for node in self.config["nodes"]}
                 for charger in self.config["chargers"]:
+                    try:
+                        feedback[charger["id"]] = self.read_confirmation_feedback(charger)
+                    except ValueError as error:
+                        feedback[charger["id"]] = None
+                        feedback_errors[charger["id"]] = str(error)
                     inferred_phases = not charger["phases"]
                     if inferred_phases:
                         power_entity = charger["power_sensor"]
@@ -369,28 +581,117 @@ class Controller:
                     for charger in self.config["chargers"]
                     if charger["mode"] == "separate_limit"
                 }
-                self.allowed = targets
-                self.maximum_allowed = maximum_targets
-                if targets != self.applied_targets or forwarded != self.forwarded_requests:
-                    output_changes = []
-                    for charger in self.config["chargers"]:
-                        target = targets[charger["id"]]
-                        current = self.read_output_current(charger["output"])
-                        if target != current:
-                            output_changes.append((target > current, charger, target))
-                    for increasing, charger, target in sorted(output_changes, key=lambda change: change[0]):
+                if self.applied_targets is None:
+                    baseline_targets = {
+                        charger["id"]: self.read_output_current(charger["output"])
+                        for charger in self.config["chargers"]
+                    }
+                else:
+                    baseline_targets = dict(self.applied_targets)
+
+                pending = self.update_confirmation_states(
+                    targets,
+                    baseline_targets,
+                    feedback,
+                    feedback_errors,
+                )
+                effective_targets = {
+                    charger_id: min(target, baseline_targets[charger_id])
+                    if pending and target > baseline_targets[charger_id]
+                    else target
+                    for charger_id, target in targets.items()
+                }
+                self.allowed = effective_targets
+                self.maximum_allowed = {
+                    charger_id: min(target, baseline_targets[charger_id])
+                    if pending and target > baseline_targets[charger_id]
+                    else target
+                    for charger_id, target in maximum_targets.items()
+                }
+
+                for charger in self.config["chargers"]:
+                    charger_id = charger["id"]
+                    if (
+                        effective_targets[charger_id] == 0
+                        and charger.get("control_type", "none") != "none"
+                        and charger_id not in self.paused_by_dlm
+                        and (
+                            baseline_targets[charger_id] > 0
+                            or self.feedback_within_target(charger, feedback.get(charger_id), 0) is not True
+                        )
+                    ):
+                        await self.control_action(charger, "pause")
+                        self.paused_by_dlm.add(charger_id)
+                        self.control_initialized.add(charger_id)
+
+                output_changes = [
+                    (target > baseline_targets[charger["id"]], charger, target)
+                    for charger in self.config["chargers"]
+                    if (target := effective_targets[charger["id"]]) != baseline_targets[charger["id"]]
+                ]
+                written_outputs = set()
+                for increasing, charger, target in sorted(output_changes, key=lambda change: change[0]):
+                    charger_id = charger["id"]
+                    if not increasing and target == 0:
+                        output_state = self.hass.states.get(charger["output"])
+                        output_minimum = (
+                            output_state.attributes.get("min", 0)
+                            if output_state is not None
+                            else 0
+                        )
+                        if not (
+                            charger.get("control_type", "none") != "none"
+                            and finite_number(output_minimum)
+                            and output_minimum > 0
+                        ):
+                            await self.command(charger["output"], target)
+                            written_outputs.add(charger_id)
+                    else:
                         await self.command(charger["output"], target)
-                    for charger in self.config["chargers"]:
-                        if charger["mode"] == "separate_limit":
-                            await self.command(charger["requested_output"], forwarded[charger["id"]])
-                self.applied_targets = targets
+                        written_outputs.add(charger_id)
+
+                for charger in self.config["chargers"]:
+                    charger_id = charger["id"]
+                    target = effective_targets[charger_id]
+                    has_request = requests[charger_id] >= charger.get("min_amp", 6)
+                    if (
+                        target > 0
+                        and has_request
+                        and charger.get("control_type", "none") != "none"
+                        and (charger_id in self.paused_by_dlm or charger_id not in self.control_initialized)
+                    ):
+                        if charger_id not in written_outputs:
+                            await self.command(charger["output"], target)
+                        await self.control_action(charger, "resume")
+                        self.paused_by_dlm.discard(charger_id)
+                        self.control_initialized.add(charger_id)
+
+                for charger in self.config["chargers"]:
+                    charger_id = charger["id"]
+                    if charger["mode"] == "separate_limit":
+                        await self.command(charger["requested_output"], forwarded[charger_id])
+
+                self.applied_targets = effective_targets
                 self.forwarded_requests = forwarded
-                self.healthy = True
+                timed_out = [
+                    charger_id for charger_id in pending
+                    if self.charger_control_states[charger_id]["state"] == "confirmation_timeout"
+                ]
+                self.healthy = not pending
                 self.status = "Running"
+                if pending:
+                    if timed_out:
+                        self.status = "ERROR: physical current reduction not confirmed: " + ", ".join(timed_out)
+                    else:
+                        self.status = "WAITING: physical current confirmation: " + ", ".join(sorted(pending))
                 if measurement_fallbacks:
                     self.status += "; 0 A assumed for charger sensors: " + "; ".join(measurement_fallbacks)
                 if power_fallbacks:
                     self.status += "; 0 W assumed for charger power sensors: " + "; ".join(power_fallbacks)
+                if feedback_errors:
+                    self.status += "; feedback unavailable: " + "; ".join(
+                        charger_id for charger_id in feedback_errors
+                    )
             except Exception as error:
                 self.healthy = False
                 self.status = "ERROR: " + str(error)

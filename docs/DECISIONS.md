@@ -1,5 +1,11 @@
 # Architecture Decisions
 
+# V0.5.0
+
+- Keep current-number outputs as the required manufacturer-independent control interface. Add optional per-charger button/select/switch pause and resume actions, using existing Home Assistant entities only; set current before resume and do not resume without an external request at or above minimum current.
+- Do not treat successful Home Assistant service calls as physical confirmation. After a commanded reduction, require fresh current or power feedback within the new target plus tolerance for a configurable duration before releasing capacity; keep all increases blocked when feedback is absent, stale, above target, or times out.
+- Keep the confirmation interlock in the Home Assistant controller, not the pure allocator. Defaults are 10 seconds of stable confirmation and a 120-second timeout; timeout remains fail-closed and is exposed in status.
+
 # V0.4.0
 
 - Allocate whole-amp minimums first for chargers whose allocation request reaches the minimum, subject to all hierarchical phase and power limits. When all minimums do not fit, grant complete minimums in priority/ID order, then distribute remaining capacity by priority; never issue a positive below-minimum allocation.

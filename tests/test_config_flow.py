@@ -70,6 +70,8 @@ class SetupFlowTests(unittest.IsolatedAsyncioTestCase):
                 "margin": 1,
                 "interval": 5,
                 "max_age": 60,
+                "confirmation_duration_s": 10,
+                "confirmation_timeout_s": 120,
                 "nodes": [],
                 "chargers": [],
             },
@@ -146,15 +148,30 @@ class PanelRegistrationTests(unittest.TestCase):
         self.assertIn("this._escape(maximumValue)", javascript_source)
         self.assertIn("this._escape(limitedValue)", javascript_source)
 
-    def test_charger_configuration_uses_current_numbers_without_mode_entities(self):
+    def test_charger_configuration_uses_current_numbers_and_optional_pause_actions(self):
         javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
 
         self.assertIn('this._entityField("output", this._text("currentOutput"), "number"', javascript_source)
+        self.assertIn('this._entityField("pause_entity"', javascript_source)
+        self.assertIn('this._entityField("resume_entity"', javascript_source)
+        self.assertIn('["button", "controlButton"]', javascript_source)
+        self.assertIn('["select", "controlSelect"]', javascript_source)
+        self.assertIn('["switch", "controlSwitch"]', javascript_source)
+        self.assertIn('this._numberField("confirmation_duration_s"', javascript_source)
+        self.assertIn('this._numberField("confirmation_timeout_s"', javascript_source)
         self.assertNotIn("mode_output", javascript_source)
         self.assertNotIn("pause_mode", javascript_source)
         self.assertNotIn("active_mode", javascript_source)
         self.assertNotIn('this._entityField("enable"', javascript_source)
         self.assertNotIn('enable: values.enable.trim()', javascript_source)
+
+    def test_overview_displays_physical_confirmation_status(self):
+        javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
+        sensor_source = (ROOT / "sensor.py").read_text(encoding="utf-8")
+
+        self.assertIn("_chargerControlState(charger.id)", javascript_source)
+        self.assertIn("charger-control-status", javascript_source)
+        self.assertIn('"dlm_charger_control_states": self.controller.charger_control_states', sensor_source)
 
     def test_circuit_limits_are_described_as_hard_phase_ceilings(self):
         javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")

@@ -51,6 +51,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
       reserve: "Freizuhaltende Stromreserve (Ampere)",
       interval: "Prüfintervall (Sekunden)",
       maxAge: "Maximales Messwertalter (Sekunden)",
+      confirmationDuration: "Dauer der Strombestätigung (Sekunden)",
+      confirmationTimeout: "Zeitlimit der Strombestätigung (Sekunden)",
       mainDistribution: "Hauptverteilung hinzufügen",
       childDistribution: "Unterverteilung hinzufügen",
       charger: "Ladestation hinzufügen",
@@ -87,6 +89,30 @@ class DynamicLoadManagementPanel extends HTMLElement {
       chargerSensor: "Strommesssensor der Ladestation",
       currentOutput: "Zahlen-Entität für den zulässigen Ladestrom",
       requestedOutput: "Zahlen-Entität für den externen Ladewunsch",
+      feedbackSource: "Messquelle für die Bestätigung",
+      feedbackCurrent: "Wallbox-Strommessung",
+      feedbackPower: "Wallbox-Leistungsmessung",
+      feedbackToleranceCurrent: "Toleranz für Strombestätigung (A)",
+      feedbackTolerancePower: "Toleranz für Leistungsbestätigung (W)",
+      controlType: "Optionale Pause-/Wiederaufnahme-Steuerung",
+      controlNone: "Keine – nur Stromvorgabe",
+      controlButton: "Taster",
+      controlSelect: "Auswahl",
+      controlSwitch: "Schalter",
+      controlHelp: "DLM sendet den Pause-Befehl bei 0 A und gibt Kapazität erst nach bestätigter Messung wieder frei. Die Wiederaufnahme erfolgt nach Setzen des Stromlimits.",
+      pauseEntity: "Entität für Pause",
+      resumeEntity: "Entität für Wiederaufnahme",
+      pauseOption: "Pause-Option",
+      resumeOption: "Wiederaufnahme-Option",
+      actionCurrentOnly: "Stromvorgabe gesendet",
+      actionStopping: "Stop wird ausgeführt",
+      actionConfirmingReduction: "Stromsenkung wird bestätigt",
+      actionFeedbackUnavailable: "Rückmeldung nicht verfügbar",
+      actionConfirmationTimeout: "Stromsenkung nicht bestätigt – Kapazität gesperrt",
+      actionStoppedConfirmed: "Stopp physisch bestätigt",
+      actionReductionConfirmed: "Stromsenkung physisch bestätigt",
+      actionAwaitingVehicle: "Freigegeben – kein Ladestrom erkannt",
+      actionWithinLimit: "Messstrom innerhalb des Sollwerts",
       noNodes: "Noch keine Stromverteilung eingerichtet.",
       noChargers: "In dieser Stromverteilung sind noch keine Ladestationen eingerichtet.",
       none: "Keine",
@@ -128,6 +154,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
       reserve: "Current reserve to keep unused (amperes)",
       interval: "Check interval (seconds)",
       maxAge: "Maximum measurement age (seconds)",
+      confirmationDuration: "Current confirmation duration (seconds)",
+      confirmationTimeout: "Current confirmation timeout (seconds)",
       mainDistribution: "Add main distribution",
       childDistribution: "Add sub-distribution",
       charger: "Add charging station",
@@ -164,6 +192,30 @@ class DynamicLoadManagementPanel extends HTMLElement {
       chargerSensor: "Charging station current measurement sensor",
       currentOutput: "Number entity for the permitted charging current",
       requestedOutput: "Number entity for the external charging request",
+      feedbackSource: "Measurement source for confirmation",
+      feedbackCurrent: "Charger current measurement",
+      feedbackPower: "Charger power measurement",
+      feedbackToleranceCurrent: "Current confirmation tolerance (A)",
+      feedbackTolerancePower: "Power confirmation tolerance (W)",
+      controlType: "Optional pause/resume control",
+      controlNone: "None – current output only",
+      controlButton: "Button",
+      controlSelect: "Select",
+      controlSwitch: "Switch",
+      controlHelp: "DLM sends the pause command at 0 A and releases capacity only after measurements confirm the reduction. Resume is sent after setting the current limit.",
+      pauseEntity: "Pause entity",
+      resumeEntity: "Resume entity",
+      pauseOption: "Pause option",
+      resumeOption: "Resume option",
+      actionCurrentOnly: "Current command sent",
+      actionStopping: "Stopping",
+      actionConfirmingReduction: "Confirming current reduction",
+      actionFeedbackUnavailable: "Feedback unavailable",
+      actionConfirmationTimeout: "Current reduction unconfirmed – capacity held",
+      actionStoppedConfirmed: "Physical stop confirmed",
+      actionReductionConfirmed: "Physical reduction confirmed",
+      actionAwaitingVehicle: "Enabled – no charging current detected",
+      actionWithinLimit: "Measured current within target",
       noNodes: "No electrical distributions have been set up yet.",
       noChargers: "No charging stations have been added to this distribution yet.",
       none: "None",
@@ -367,6 +419,27 @@ class DynamicLoadManagementPanel extends HTMLElement {
     }).format(value);
   }
 
+  _chargerControlState(chargerId) {
+    const statusSensor = Object.values(this._hass?.states || {}).find((state) =>
+      state.attributes?.dlm_charger_control_states);
+    return statusSensor?.attributes?.dlm_charger_control_states?.[chargerId] || null;
+  }
+
+  _chargerControlLabel(controlState) {
+    const labels = {
+      not_evaluated: "actionCurrentOnly",
+      stopping: "actionStopping",
+      confirming_reduction: "actionConfirmingReduction",
+      feedback_unavailable: "actionFeedbackUnavailable",
+      confirmation_timeout: "actionConfirmationTimeout",
+      stopped_confirmed: "actionStoppedConfirmed",
+      reduction_confirmed: "actionReductionConfirmed",
+      awaiting_vehicle: "actionAwaitingVehicle",
+      within_limit: "actionWithinLimit",
+    };
+    return this._text(labels[controlState?.state] || "actionCurrentOnly");
+  }
+
   _renderOverviewCharger(charger) {
     const maximum = this._calculatedCurrent(charger, "maximum_allowed_current");
     const limited = this._calculatedCurrent(charger, "limited_current");
@@ -397,6 +470,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       : powerReading.error
         ? this._text(powerReading.error)
         : `${this._formatPower(powerReading.value)} W`;
+    const controlState = this._chargerControlState(charger.id);
     return `
       <div class="overview-charger">
         <span class="charger-arrow" aria-hidden="true">↳</span>
@@ -410,6 +484,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
           <div class="allowed-current ${limited.error ? "measurement-error" : ""}" title="${this._escape(limited.entityId || "")}">
             ${this._escape(this._text("limitedCurrent"))}: ${this._escape(limitedValue)}
           </div>
+          ${controlState ? `<div class="charger-control-status ${controlState.error ? "measurement-error" : ""}" title="${this._escape(controlState.error || "")}">${this._escape(this._chargerControlLabel(controlState))}</div>` : ""}
         </div>
       </div>`;
   }
@@ -517,6 +592,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
           ${this._numberField("margin", this._text("reserve"), this._config.margin, 0, 0.1)}
           ${this._numberField("interval", this._text("interval"), this._config.interval, 1, 1)}
           ${this._numberField("max_age", this._text("maxAge"), this._config.max_age, 1, 1)}
+          ${this._numberField("confirmation_duration_s", this._text("confirmationDuration"), this._config.confirmation_duration_s ?? 10, 1, 1)}
+          ${this._numberField("confirmation_timeout_s", this._text("confirmationTimeout"), this._config.confirmation_timeout_s ?? 120, 1, 1)}
           ${this._formActions()}
         </form>
       </div>`;
@@ -612,6 +689,35 @@ class DynamicLoadManagementPanel extends HTMLElement {
       )
     ).join("");
     const selectedMode = formValues.mode || current?.mode || "forward";
+    const powerSensor = formValues.power_sensor ?? current?.power_sensor ?? "";
+    let feedbackSource = formValues.feedback_source || current?.feedback_source || (selectedPhases.length ? "current" : "power");
+    if (!selectedPhases.length) feedbackSource = "power";
+    if (feedbackSource === "power" && !powerSensor && selectedPhases.length) feedbackSource = "current";
+    const feedbackChoices = [];
+    if (selectedPhases.length) feedbackChoices.push(`<option value="current" ${feedbackSource === "current" ? "selected" : ""}>${this._text("feedbackCurrent")}</option>`);
+    if (powerSensor) feedbackChoices.push(`<option value="power" ${feedbackSource === "power" ? "selected" : ""}>${this._text("feedbackPower")}</option>`);
+    const feedbackSourceField = feedbackChoices.length > 1
+      ? `<label class="field">${this._text("feedbackSource")}<select name="feedback_source">${feedbackChoices.join("")}</select></label>`
+      : `<input type="hidden" name="feedback_source" value="${feedbackSource}"><p class="help">${this._text("feedbackSource")}: ${this._text(feedbackSource === "power" ? "feedbackPower" : "feedbackCurrent")}</p>`;
+    const feedbackToleranceName = feedbackSource === "power" ? "feedback_tolerance_w" : "feedback_tolerance_a";
+    const feedbackToleranceLabel = this._text(feedbackSource === "power" ? "feedbackTolerancePower" : "feedbackToleranceCurrent");
+    const feedbackToleranceDefault = feedbackSource === "power" ? 50 : 0.5;
+    const controlType = formValues.control_type || current?.control_type || "none";
+    const controlOptions = [
+      ["none", "controlNone"],
+      ["button", "controlButton"],
+      ["select", "controlSelect"],
+      ["switch", "controlSwitch"],
+    ].map(([value, key]) => `<option value="${value}" ${controlType === value ? "selected" : ""}>${this._text(key)}</option>`).join("");
+    const controlFields = controlType === "none"
+      ? ""
+      : `
+          ${this._entityField("pause_entity", this._text("pauseEntity"), controlType, formValues.pause_entity || current?.pause_entity)}
+          ${this._entityField("resume_entity", this._text("resumeEntity"), controlType, formValues.resume_entity || current?.resume_entity)}
+          ${controlType === "select" ? `
+            <label class="field">${this._text("pauseOption")}<input name="pause_option" value="${this._escape(formValues.pause_option ?? current?.pause_option ?? "")}" required></label>
+            <label class="field">${this._text("resumeOption")}<input name="resume_option" value="${this._escape(formValues.resume_option ?? current?.resume_option ?? "")}" required></label>
+          ` : ""}`;
     return `
       <div class="overlay">
         <form class="dialog" data-form="charger">
@@ -624,8 +730,10 @@ class DynamicLoadManagementPanel extends HTMLElement {
           <fieldset class="phase-choice"><legend>${this._text("phases")}</legend>${phases}</fieldset>
           <div class="phase-sensors">${sensorFields || `<p class="help">${this._text("noPhase")}</p>`}</div>
           ${!selectedPhases.length ? this._numberField("phase_switch_threshold_w", this._text("phaseThreshold"), formValues.phase_switch_threshold_w ?? current?.phase_switch_threshold_w ?? 4000, 1, 1) : ""}
-          ${this._entityField("power_sensor", this._text("chargerPowerSensor"), "sensor", formValues.power_sensor || current?.power_sensor, selectedPhases.length === 0)}
+          ${this._entityField("power_sensor", this._text("chargerPowerSensor"), "sensor", powerSensor, selectedPhases.length === 0 || feedbackSource === "power")}
           <p class="help">${this._text("chargerPowerSensorHelp")}</p>
+          ${feedbackSourceField}
+          ${this._numberField(feedbackToleranceName, feedbackToleranceLabel, formValues[feedbackToleranceName] ?? current?.[feedbackToleranceName] ?? feedbackToleranceDefault, 0, 0.1)}
           ${this._numberField("priority", this._text("priority"), formValues.priority ?? current?.priority ?? 1, 0, 1)}
           ${this._numberField("min_amp", this._text("minimum"), formValues.min_amp ?? current?.min_amp ?? 6, 0.1, 0.1)}
           ${this._numberField("max_amp", this._text("maximum"), formValues.max_amp ?? current?.max_amp ?? 16, 0.1, 0.1)}
@@ -637,6 +745,9 @@ class DynamicLoadManagementPanel extends HTMLElement {
           </label>
           ${this._entityField("output", this._text("currentOutput"), "number", formValues.output || current?.output)}
           ${selectedMode === "separate_limit" ? this._entityField("requested_output", this._text("requestedOutput"), "number", formValues.requested_output || current?.requested_output) : ""}
+          <label class="field">${this._text("controlType")}<select name="control_type">${controlOptions}</select></label>
+          ${controlFields}
+          <p class="help">${this._text("controlHelp")}</p>
           ${this._formActions()}
         </form>
       </div>`;
@@ -763,6 +874,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
         .charger-details { display:flex; flex-direction:column; align-items:flex-end; gap:4px; min-width:0; }
         .charger-readings { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 12px; font-variant-numeric:tabular-nums; }
         .allowed-current { color:var(--primary-text-color); font-size:14px; font-weight:600; text-align:right; }
+        .charger-control-status { color:var(--secondary-text-color,#778096); font-size:13px; text-align:right; }
         .overlay { position:fixed; z-index:1000; inset:0; display:grid; place-items:center; padding:20px; background:rgba(0,0,0,.42); }
         .dialog { width:min(650px,100%); max-height:90vh; overflow:auto; padding:26px; border-radius:16px; background:var(--card-background-color,#fff); box-shadow:0 18px 60px rgba(0,0,0,.25); }
         .field { display:flex; flex-direction:column; gap:7px; margin:14px 0; font-weight:500; }
@@ -793,6 +905,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
           .charger-details { grid-column:2; align-items:flex-start; }
           .charger-readings { justify-content:flex-start; font-size:13px; }
           .allowed-current { text-align:left; }
+          .charger-control-status { text-align:left; }
           .distribution-card,.charger-card { align-items:flex-start; padding:13px; gap:10px; }
           .distribution-info { flex-direction:column; align-items:flex-start; gap:5px; }
           .distribution-info span { text-align:left; }
@@ -811,10 +924,24 @@ class DynamicLoadManagementPanel extends HTMLElement {
 
   _onChange(event) {
     const form = event.target.closest('form[data-form="charger"]');
-    if (form && (event.target.name.startsWith("phase_") || event.target.name === "mode")) {
+    if (form && (
+      event.target.name.startsWith("phase_")
+      || ["mode", "control_type", "feedback_source", "power_sensor"].includes(event.target.name)
+    )) {
       const values = Object.fromEntries(new FormData(form).entries());
       for (const phase of ["l1", "l2", "l3"]) {
         values[`phase_${phase}`] = form.elements.namedItem(`phase_${phase}`).checked ? "yes" : "no";
+      }
+      if (!["l1", "l2", "l3"].some((phase) => values[`phase_${phase}`] === "yes")) {
+        values.feedback_source = "power";
+      } else if (values.feedback_source === "power" && !values.power_sensor?.trim()) {
+        values.feedback_source = "current";
+      }
+      if (event.target.name === "control_type") {
+        values.pause_entity = "";
+        values.resume_entity = "";
+        values.pause_option = "";
+        values.resume_option = "";
       }
       this._chargerDraft = { ...this._chargerDraft, ...values };
       this._render();
@@ -867,6 +994,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
         next.margin = Number(values.margin);
         next.interval = Number(values.interval);
         next.max_age = Number(values.max_age);
+        next.confirmation_duration_s = Number(values.confirmation_duration_s);
+        next.confirmation_timeout_s = Number(values.confirmation_timeout_s);
         await this._persist(next, this._text("settingsSaved"));
       } else if (form.dataset.form === "node") {
         const current = this._dialog.id ? this._node(this._dialog.id) : null;
@@ -908,10 +1037,22 @@ class DynamicLoadManagementPanel extends HTMLElement {
           sensors: Object.fromEntries(phases.map((phase) => [phase, values[`sensor_${phase}`].trim()])),
           mode: values.mode,
           output: values.output.trim(),
+          feedback_source: values.feedback_source,
         };
         if (values.power_sensor.trim()) charger.power_sensor = values.power_sensor.trim();
         if (!phases.length) charger.phase_switch_threshold_w = Number(values.phase_switch_threshold_w);
+        if (values.feedback_source === "power") charger.feedback_tolerance_w = Number(values.feedback_tolerance_w);
+        else charger.feedback_tolerance_a = Number(values.feedback_tolerance_a);
         if (values.mode === "separate_limit") charger.requested_output = values.requested_output.trim();
+        if (values.control_type !== "none") {
+          charger.control_type = values.control_type;
+          charger.pause_entity = values.pause_entity.trim();
+          charger.resume_entity = values.resume_entity.trim();
+          if (values.control_type === "select") {
+            charger.pause_option = values.pause_option.trim();
+            charger.resume_option = values.resume_option.trim();
+          }
+        }
         const duplicate = next.chargers.some((existing) => existing.id === charger.id && existing.id !== current?.id);
         if (duplicate) throw new Error(this._text("duplicateName"));
         if (current) next.chargers[next.chargers.findIndex((item) => item.id === current.id)] = charger;

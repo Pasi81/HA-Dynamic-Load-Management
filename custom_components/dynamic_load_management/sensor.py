@@ -42,6 +42,7 @@ class AllowedCurrent(SensorEntity):
             "dlm_measurement": "limited_current",
             "dlm_measured_current": measurement["values"] if measurement else None,
             "dlm_current_estimated": bool(measurement and measurement["estimated"]),
+            "dlm_control_state": self.controller.charger_control_states[self.charger_id],
         }
 
 
@@ -85,4 +86,5 @@ class StatusSensor(SensorEntity):
         return {
             "dlm_measurement": "measurement_reported_at",
             "dlm_sensor_last_reported": self.controller.measurement_reported_at(),
+            "dlm_charger_control_states": self.controller.charger_control_states,
         }

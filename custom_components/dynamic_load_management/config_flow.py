@@ -27,6 +27,8 @@ class DlmFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     "margin": 1,
                     "interval": 5,
                     "max_age": 60,
+                    "confirmation_duration_s": 10,
+                    "confirmation_timeout_s": 120,
                     "nodes": [],
                     "chargers": [],
                 }

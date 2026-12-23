@@ -56,6 +56,20 @@ def inferred_phase_config():
     return topology
 
 
+def controlled_config(control_type="button"):
+    topology = config()
+    charger = topology["chargers"][0]
+    charger.update({
+        "control_type": control_type,
+        "pause_entity": f"{control_type}.pause",
+        "resume_entity": f"{control_type}.pause" if control_type == "select" else f"{control_type}.resume",
+    })
+    if control_type == "select":
+        charger["pause_option"] = "Nicht laden"
+        charger["resume_option"] = "Laden"
+    return topology
+
+
 class Services:
     def __init__(self):
         self.calls = []
@@ -180,7 +194,141 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             for _, service, data in instance.services.calls
             if service == "set_value" and data["entity_id"].startswith("number.limit")
         ]
+        self.assertEqual(outputs, [("number.limit2", 0)])
+        self.assertEqual(controller.allowed, {"car": 6, "car2": 0})
+        self.assertEqual(controller.charger_control_states["car2"]["state"], "confirming_reduction")
+
+        controller.pending_confirmations["car2"]["below_since"] -= timedelta(seconds=10)
+        await controller.run()
+
+        outputs = [
+            (data["entity_id"], data["value"])
+            for _, service, data in instance.services.calls
+            if service == "set_value" and data["entity_id"].startswith("number.limit")
+        ]
         self.assertEqual(outputs, [("number.limit2", 0), ("number.limit", 9)])
+
+    async def test_button_pause_holds_reallocation_until_feedback_confirms_reduction(self):
+        instance = hass()
+        instance.states["number.limit"].state = "6"
+        for entity in ("button.pause", "button.resume"):
+            instance.states[entity] = types.SimpleNamespace(
+                state="2026-01-01T00:00:00+00:00",
+                last_updated=datetime.now(timezone.utc),
+                last_reported=datetime.now(timezone.utc),
+                attributes={},
+            )
+        topology = controlled_config()
+        topology["confirmation_duration_s"] = 1
+        controller = controller_module.Controller(instance, topology)
+
+        await controller.run()
+
+        self.assertEqual(controller.charger_control_states["car"]["state"], "confirming_reduction")
+        self.assertFalse(controller.healthy)
+        self.assertEqual(
+            [(domain, service, data) for domain, service, data in instance.services.calls],
+            [
+                ("button", "press", {"entity_id": "button.pause"}),
+                ("number", "set_value", {"entity_id": "number.limit", "value": 0}),
+            ],
+        )
+
+        controller.requests["car"] = 16
+        await controller.run()
+        self.assertEqual(controller.allowed["car"], 0)
+        self.assertNotIn(
+            ("button", "press", {"entity_id": "button.resume"}),
+            instance.services.calls,
+        )
+
+        controller.pending_confirmations["car"]["below_since"] -= timedelta(seconds=2)
+        await controller.run()
+
+        self.assertEqual(controller.allowed["car"], 9)
+        self.assertEqual(instance.services.calls[-2:], [
+            ("number", "set_value", {"entity_id": "number.limit", "value": 9}),
+            ("button", "press", {"entity_id": "button.resume"}),
+        ])
+
+    async def test_select_control_uses_configured_pause_and_resume_options(self):
+        instance = hass()
+        instance.states["select.pause"] = types.SimpleNamespace(
+            state="Laden", last_updated=datetime.now(timezone.utc),
+            last_reported=datetime.now(timezone.utc), attributes={},
+        )
+        topology = controlled_config("select")
+        controller = controller_module.Controller(instance, topology)
+
+        await controller.control_action(topology["chargers"][0], "pause")
+        await controller.control_action(topology["chargers"][0], "resume")
+
+        self.assertEqual(instance.services.calls, [
+            ("select", "select_option", {"entity_id": "select.pause", "option": "Nicht laden"}),
+            ("select", "select_option", {"entity_id": "select.pause", "option": "Laden"}),
+        ])
+
+    async def test_stale_feedback_keeps_released_capacity_locked(self):
+        instance = hass()
+        instance.states["number.limit"].state = "6"
+        for entity in ("button.pause", "button.resume"):
+            instance.states[entity] = types.SimpleNamespace(
+                state="ready", last_updated=datetime.now(timezone.utc),
+                last_reported=datetime.now(timezone.utc), attributes={},
+            )
+        instance.states["sensor.car"].last_reported -= timedelta(minutes=2)
+        instance.states["sensor.car"].last_updated -= timedelta(minutes=2)
+        controller = controller_module.Controller(instance, controlled_config())
+
+        with self.assertLogs("dlm_test.controller", level="WARNING"):
+            await controller.run()
+
+        self.assertEqual(controller.allowed["car"], 0)
+        self.assertEqual(controller.maximum_allowed["car"], 6)
+        self.assertEqual(controller.charger_control_states["car"]["state"], "feedback_unavailable")
+        self.assertIn("physical current confirmation", controller.status)
+
+    async def test_power_feedback_confirms_stopped_state_using_watts(self):
+        instance = hass()
+        instance.states["number.limit"].state = "6"
+        instance.states["sensor.car_power"].state = "100"
+        topology = inferred_phase_config()
+        topology["confirmation_duration_s"] = 1
+        controller = controller_module.Controller(instance, topology)
+        controller.requests["car"] = 0
+
+        await controller.run()
+        self.assertEqual(controller.charger_control_states["car"]["state"], "stopping")
+
+        instance.states["sensor.car_power"].state = "40"
+        instance.states["sensor.car_power"].last_reported = datetime.now(timezone.utc)
+        await controller.run()
+        self.assertEqual(controller.charger_control_states["car"]["state"], "confirming_reduction")
+
+        controller.pending_confirmations["car"]["below_since"] -= timedelta(seconds=2)
+        await controller.run()
+
+        self.assertEqual(controller.charger_control_states["car"]["state"], "stopped_confirmed")
+        self.assertTrue(controller.healthy)
+
+    async def test_confirmation_timeout_keeps_increases_blocked(self):
+        instance = hass()
+        instance.states["number.limit"].state = "6"
+        instance.states["sensor.car"].state = "6"
+        topology = config()
+        topology["confirmation_duration_s"] = 1
+        topology["confirmation_timeout_s"] = 1
+        controller = controller_module.Controller(instance, topology)
+        controller.requests["car"] = 0
+
+        await controller.run()
+        controller.pending_confirmations["car"]["started_at"] -= timedelta(seconds=2)
+        await controller.run()
+
+        self.assertEqual(controller.charger_control_states["car"]["state"], "confirmation_timeout")
+        self.assertIn("not confirmed", controller.status)
+        self.assertFalse(controller.healthy)
+        self.assertIn("car", controller.pending_confirmations)
 
     async def test_failed_zero_current_does_not_use_positive_fallback(self):
         instance = hass()
@@ -468,7 +616,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await controller.run()
 
         self.assertEqual(controller.allowed["car"], 0)
-        self.assertEqual(controller.maximum_allowed["car"], 9)
+        self.assertEqual(controller.maximum_allowed["car"], 6)
         self.assertIn(
             ("number", "set_value", {"entity_id": "number.limit", "value": 0}),
             [(domain, service, data) for domain, service, data in instance.services.calls],
@@ -485,6 +633,38 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ValidationTests(unittest.TestCase):
+    def test_control_profiles_validate_domains_and_select_options(self):
+        self.assertEqual(
+            controller_module.validate(controlled_config()),
+            controlled_config(),
+        )
+        self.assertEqual(
+            controller_module.validate(controlled_config("select")),
+            controlled_config("select"),
+        )
+
+        topology = controlled_config()
+        topology["chargers"][0]["resume_entity"] = "select.resume"
+        with self.assertRaisesRegex(ValueError, "control entity"):
+            controller_module.validate(topology)
+
+        topology = controlled_config("select")
+        topology["chargers"][0]["resume_option"] = topology["chargers"][0]["pause_option"]
+        with self.assertRaisesRegex(ValueError, "select options"):
+            controller_module.validate(topology)
+
+    def test_confirmation_settings_require_valid_order_and_fresh_feedback(self):
+        topology = config()
+        topology["confirmation_duration_s"] = 20
+        topology["confirmation_timeout_s"] = 10
+        with self.assertRaisesRegex(ValueError, "Confirmation timeout"):
+            controller_module.validate(topology)
+
+        topology = config()
+        topology["chargers"][0]["feedback_source"] = "power"
+        with self.assertRaisesRegex(ValueError, "Power feedback"):
+            controller_module.validate(topology)
+
     def test_empty_charger_phases_require_a_power_sensor_and_valid_threshold(self):
         topology = inferred_phase_config()
         self.assertEqual(controller_module.validate(topology), topology)
