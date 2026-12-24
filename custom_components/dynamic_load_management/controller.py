@@ -2,10 +2,20 @@
 
 import asyncio
 import logging
+from math import ceil
 
 from homeassistant.util import dt as dt_util
 
-from .core import PHASES, Charger, Node, allocate, allocate_maximum, finite_number, infer_phase_currents
+from .core import (
+    PHASES,
+    PHASE_VOLTAGE,
+    Charger,
+    Node,
+    allocate,
+    allocate_maximum,
+    finite_number,
+    infer_phase_currents,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -18,11 +28,19 @@ def validate(config):
         raise ValueError("At least one node and a charger list are required")
     config = dict(config)
     config["chargers"] = [dict(charger) if isinstance(charger, dict) else charger for charger in config.get("chargers", [])]
+    if "batteries" in config:
+        if not isinstance(config["batteries"], list):
+            raise ValueError("Invalid battery list")
+        config["batteries"] = [
+            dict(battery) if isinstance(battery, dict) else battery
+            for battery in config["batteries"]
+        ]
     nodes, chargers = config.get("nodes"), config.get("chargers")
     if not isinstance(nodes, list) or not nodes or not isinstance(chargers, list):
         raise ValueError("At least one node and a charger list are required")
     parents = {}
     power_sensors = set()
+    current_sensors = set()
     for node in nodes:
         if not isinstance(node, dict):
             raise ValueError("Invalid node")
@@ -41,6 +59,7 @@ def validate(config):
         ):
             raise ValueError("Invalid phase limits")
         _validate_sensors(sensors, PHASES)
+        current_sensors.update(sensors.values())
         max_power = node.get("max_power_w")
         power_sensor = node.get("power_sensor")
         if max_power is not None and (not finite_number(max_power) or max_power <= 0):
@@ -67,7 +86,10 @@ def validate(config):
     power_limited_nodes = {
         node["id"] for node in nodes if node.get("max_power_w") is not None
     }
-    charger_ids, outputs, action_entities = set(), set(), set()
+    batteries = config.get("batteries", [])
+    if not isinstance(batteries, list):
+        raise ValueError("Invalid battery list")
+    charger_ids, outputs, action_entities, battery_ids = set(), set(), set(), set()
     for charger in chargers:
         if not isinstance(charger, dict):
             raise ValueError("Invalid charger")
@@ -85,6 +107,7 @@ def validate(config):
         if len(set(phases)) != len(phases) or not set(phases) <= set(PHASES):
             raise ValueError("Invalid charger phases")
         _validate_sensors(charger["sensors"], phases)
+        current_sensors.update(charger["sensors"].values())
         power_sensor = charger.get("power_sensor")
         if power_sensor is not None and (
             not isinstance(power_sensor, str) or not power_sensor.startswith("sensor.") or len(power_sensor) <= 7
@@ -159,6 +182,72 @@ def validate(config):
                     or pause_option == resume_option
                 ):
                     raise ValueError("Invalid charger select options")
+    for battery in batteries:
+        if not isinstance(battery, dict):
+            raise ValueError("Invalid battery")
+        battery_id = battery.get("id")
+        if (
+            not isinstance(battery_id, str)
+            or not battery_id
+            or battery_id in charger_ids
+            or battery_id in battery_ids
+            or battery.get("node") not in parents
+        ):
+            raise ValueError("Invalid battery")
+        if "display_name" in battery and not isinstance(battery["display_name"], str):
+            raise ValueError("Invalid battery display name")
+        battery_ids.add(battery_id)
+        phases = battery.get("phases")
+        if (
+            not isinstance(phases, list)
+            or not phases
+            or any(not isinstance(phase, str) for phase in phases)
+            or len(set(phases)) != len(phases)
+            or not set(phases) <= set(PHASES)
+        ):
+            raise ValueError("Invalid battery phases")
+        power_sensor = battery.get("power_sensor")
+        if (
+            not isinstance(power_sensor, str)
+            or not power_sensor.startswith("sensor.")
+            or len(power_sensor) <= 7
+            or power_sensor in power_sensors
+            or power_sensor in current_sensors
+        ):
+            raise ValueError("Invalid or duplicate battery power sensor")
+        power_sensors.add(power_sensor)
+        current_node = battery["node"]
+        while current_node is not None and current_node not in power_limited_nodes:
+            current_node = parents[current_node]
+        if current_node is not None and power_sensor is None:
+            raise ValueError("A power sensor is required for batteries under a maximum power limit")
+        minimum = battery.get("min_charge_power_w", PHASE_VOLTAGE * len(phases))
+        maximum = battery.get("max_charge_power_w")
+        if (
+            not finite_number(minimum)
+            or not finite_number(maximum)
+            or minimum < PHASE_VOLTAGE * len(phases)
+            or maximum < minimum
+        ):
+            raise ValueError("Invalid battery charging power limits")
+        sign = battery.get("charge_power_sign", 1)
+        if sign not in (-1, 1) or isinstance(sign, bool):
+            raise ValueError("Invalid battery charging power sign")
+        tolerance = battery.get("feedback_tolerance_w", 50)
+        if not finite_number(tolerance) or tolerance < 0:
+            raise ValueError("Invalid battery feedback tolerance")
+        output = battery.get("output")
+        if (
+            not isinstance(output, str)
+            or not output.startswith("number.")
+            or len(output) <= 7
+            or output in outputs
+        ):
+            raise ValueError("Invalid or duplicate battery output")
+        outputs.add(output)
+        priority = battery.get("priority", 1)
+        if not isinstance(priority, int) or isinstance(priority, bool):
+            raise ValueError("Invalid battery priority")
     for name, default, minimum in (
         ("margin", 1, 0),
         ("interval", 5, 1),
@@ -188,12 +277,18 @@ class Controller:
     def __init__(self, hass, config):
         self.hass = hass
         self.config = validate(config)
-        self.requests = {charger["id"]: 0 for charger in config["chargers"]}
-        self.allowed = {charger["id"]: None for charger in config["chargers"]}
-        self.maximum_allowed = {charger["id"]: None for charger in config["chargers"]}
-        self.charger_measurements = {charger["id"]: None for charger in config["chargers"]}
+        self.participants = [
+            *self.config["chargers"],
+            *({**battery, "battery": True} for battery in self.config.get("batteries", [])),
+        ]
+        self.requests = {
+            participant["id"]: 0 for participant in self.participants
+        }
+        self.allowed = {participant["id"]: None for participant in self.participants}
+        self.maximum_allowed = {participant["id"]: None for participant in self.participants}
+        self.charger_measurements = {participant["id"]: None for participant in self.participants}
         self.charger_control_states = {
-            charger["id"]: {"state": "not_evaluated"} for charger in config["chargers"]
+            participant["id"]: {"state": "not_evaluated"} for participant in self.participants
         }
         self.applied_targets = None
         self.forwarded_requests = {}
@@ -217,10 +312,12 @@ class Controller:
             entity_ids.update(node["sensors"].values())
             if node.get("power_sensor"):
                 entity_ids.add(node["power_sensor"])
-        for charger in self.config["chargers"]:
+        for charger in self.participants:
             entity_ids.update(charger["sensors"].values())
             if charger.get("power_sensor"):
                 entity_ids.add(charger["power_sensor"])
+        for battery in self.config.get("batteries", []):
+            entity_ids.add(battery["power_sensor"])
 
         reported_at = {}
         for entity_id in entity_ids:
@@ -272,6 +369,21 @@ class Controller:
             raise ValueError("Invalid current output: " + entity_id)
         return value
 
+    def read_output_target(self, participant):
+        """Read the configured number output as the allocator's amp-equivalent."""
+        entity_id = participant["output"]
+        if not participant.get("battery"):
+            return self.read_output_current(entity_id)
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("unknown", "unavailable", "none", ""):
+            raise ValueError("Missing or unavailable battery output: " + entity_id)
+        if state.attributes.get("unit_of_measurement") != "W":
+            raise ValueError("Battery output must use watts: " + entity_id)
+        value = float(state.state)
+        if not finite_number(value) or value < 0:
+            raise ValueError("Invalid battery output: " + entity_id)
+        return value / (PHASE_VOLTAGE * len(participant["phases"]))
+
     def read_charger_measurements(self, charger):
         """Use zero for unusable charger readings so node load is not understated."""
         measurements = {}
@@ -308,6 +420,9 @@ class Controller:
 
     def read_confirmation_feedback(self, charger):
         """Read the selected physical feedback source without a success-shaped fallback."""
+        if charger.get("battery"):
+            power = self.read_power(charger["power_sensor"], allow_negative=True)
+            return {"source": "battery_power", "value": power, "phases": tuple(charger["phases"])}
         source = charger.get("feedback_source", "current" if charger["phases"] else "power")
         if source == "current":
             return {
@@ -315,7 +430,10 @@ class Controller:
                 "values": {phase: self.read(entity_id) for phase, entity_id in charger["sensors"].items()},
                 "phases": tuple(charger["phases"]),
             }
-        power = self.read_power(charger["power_sensor"])
+        power = self.read_power(
+            charger["power_sensor"],
+            allow_negative=charger.get("battery", False),
+        )
         phases = tuple(charger["phases"])
         if not phases:
             phases, _ = infer_phase_currents(
@@ -323,6 +441,12 @@ class Controller:
                 charger.get("phase_switch_threshold_w", 4000),
             )
         return {"source": "power", "value": power, "phases": phases}
+
+    @staticmethod
+    def output_value(participant, target):
+        if participant.get("battery"):
+            return target * PHASE_VOLTAGE * len(participant["phases"])
+        return target
 
     def feedback_within_target(self, charger, feedback, target):
         """Return whether fresh measured draw is within the commanded current ceiling."""
@@ -332,7 +456,13 @@ class Controller:
             tolerance = charger.get("feedback_tolerance_a", 0.5)
             return all(value <= target + tolerance for value in feedback["values"].values())
         tolerance = charger.get("feedback_tolerance_w", 50)
-        allowed_power = target * 230 * len(feedback["phases"]) + tolerance
+        allowed_power = target * PHASE_VOLTAGE * len(feedback["phases"]) + tolerance
+        if feedback["source"] == "battery_power":
+            charging_power = max(
+                0,
+                feedback["value"] * charger.get("charge_power_sign", 1),
+            )
+            return charging_power <= allowed_power
         return feedback["value"] <= allowed_power
 
     def update_confirmation_states(self, targets, baseline_targets, feedback, feedback_errors):
@@ -342,7 +472,7 @@ class Controller:
         confirmation_duration = self.config.get("confirmation_duration_s", 10)
         confirmation_timeout = self.config.get("confirmation_timeout_s", 120)
 
-        for charger in self.config["chargers"]:
+        for charger in self.participants:
             charger_id = charger["id"]
             target = targets[charger_id]
             measured_within = self.feedback_within_target(
@@ -351,6 +481,7 @@ class Controller:
                 target,
             )
             previous = baseline_targets[charger_id]
+            reported_target = self.output_value(charger, target)
             needs_confirmation = (
                 target < previous
                 or measured_within is False
@@ -367,10 +498,14 @@ class Controller:
                     elapsed_below = (now - state["below_since"]).total_seconds()
                     if elapsed_below >= confirmation_duration:
                         self.pending_confirmations.pop(charger_id, None)
-                        final_state = "stopped_confirmed" if target == 0 else "reduction_confirmed"
+                        final_state = (
+                            "reduction_confirmed"
+                            if charger.get("battery") or target != 0
+                            else "stopped_confirmed"
+                        )
                         self.charger_control_states[charger_id] = {
                             "state": final_state,
-                            "target": target,
+                            "target": reported_target,
                             "feedback": feedback.get(charger_id),
                         }
                         continue
@@ -391,7 +526,7 @@ class Controller:
                     status = "confirming_reduction"
                 self.charger_control_states[charger_id] = {
                     "state": status,
-                    "target": target,
+                    "target": reported_target,
                     "feedback": feedback.get(charger_id),
                     "error": feedback_errors.get(charger_id),
                 }
@@ -400,14 +535,14 @@ class Controller:
             if measured_within is None:
                 status = "feedback_unavailable"
             elif target == 0:
-                status = "stopped_confirmed"
+                status = "within_limit" if charger.get("battery") else "stopped_confirmed"
             elif self.feedback_within_target(charger, feedback[charger_id], 0):
                 status = "awaiting_vehicle"
             else:
                 status = "within_limit"
             self.charger_control_states[charger_id] = {
                 "state": status,
-                "target": target,
+                "target": reported_target,
                 "feedback": feedback.get(charger_id),
                 "error": feedback_errors.get(charger_id),
             }
@@ -450,11 +585,11 @@ class Controller:
         await self.hass.services.async_call(domain, service, data, blocking=True)
 
     async def set_zero_current(self):
-        """Attempt to set every charger current output to zero."""
+        """Attempt to set every configured device output to zero."""
         failed = []
-        for charger in self.config["chargers"]:
+        for charger in self.participants:
             action_succeeded = False
-            if charger.get("control_type", "none") != "none":
+            if not charger.get("battery") and charger.get("control_type", "none") != "none":
                 try:
                     await self.control_action(charger, "pause")
                     self.paused_by_dlm.add(charger["id"])
@@ -475,19 +610,19 @@ class Controller:
                 await self.command(charger["output"], 0)
             except Exception:
                 failed.append(charger["id"])
-                _LOGGER.exception("Cannot set zero current for charger %s", charger["id"])
+                _LOGGER.exception("Cannot set zero output for device %s", charger["id"])
         self.applied_targets = None
         self.forwarded_requests = {}
         if failed:
-            raise RuntimeError("Cannot set zero current for chargers: " + ", ".join(failed))
+            raise RuntimeError("Cannot set zero output for devices: " + ", ".join(failed))
 
     async def shutdown(self):
         async with self.lock:
             self.closed = True
             self.healthy = False
             self.status = "Stopped"
-            self.allowed = {charger["id"]: None for charger in self.config["chargers"]}
-            self.maximum_allowed = {charger["id"]: None for charger in self.config["chargers"]}
+            self.allowed = {participant["id"]: None for participant in self.participants}
+            self.maximum_allowed = {participant["id"]: None for participant in self.participants}
             try:
                 await self.set_zero_current()
             except Exception as error:
@@ -499,9 +634,9 @@ class Controller:
         async with self.lock:
             if self.closed:
                 return
-            self.allowed = {charger["id"]: None for charger in self.config["chargers"]}
-            self.maximum_allowed = {charger["id"]: None for charger in self.config["chargers"]}
-            self.charger_measurements = {charger["id"]: None for charger in self.config["chargers"]}
+            self.allowed = {participant["id"]: None for participant in self.participants}
+            self.maximum_allowed = {participant["id"]: None for participant in self.participants}
+            self.charger_measurements = {participant["id"]: None for participant in self.participants}
             try:
                 requests = self.requests.copy()
                 nodes = [
@@ -521,12 +656,52 @@ class Controller:
                     node["id"] for node in self.config["nodes"] if node.get("max_power_w") is not None
                 }
                 parents = {node["id"]: node.get("parent") for node in self.config["nodes"]}
-                for charger in self.config["chargers"]:
+                for charger in self.participants:
                     try:
                         feedback[charger["id"]] = self.read_confirmation_feedback(charger)
                     except ValueError as error:
                         feedback[charger["id"]] = None
                         feedback_errors[charger["id"]] = str(error)
+                    if charger.get("battery"):
+                        raw_power = self.read_power(charger["power_sensor"], allow_negative=True)
+                        actual_power = raw_power * charger.get("charge_power_sign", 1)
+                        phases = tuple(charger["phases"])
+                        estimated_phase_current = ceil(abs(actual_power) / (PHASE_VOLTAGE * len(phases)))
+                        actual = dict.fromkeys(
+                            phases,
+                            estimated_phase_current if actual_power >= 0 else -estimated_phase_current,
+                        )
+                        self.charger_measurements[charger["id"]] = {
+                            "phases": phases,
+                            "values": actual,
+                            "estimated": True,
+                        }
+                        allocation_request = requests[charger["id"]] / (
+                            PHASE_VOLTAGE * len(phases)
+                        )
+                        minimum = charger.get(
+                            "min_charge_power_w",
+                            PHASE_VOLTAGE * len(phases),
+                        ) / (PHASE_VOLTAGE * len(phases))
+                        maximum = charger["max_charge_power_w"] / (
+                            PHASE_VOLTAGE * len(phases)
+                        )
+                        chargers.append(
+                            Charger(
+                                charger["id"],
+                                charger["node"],
+                                phases,
+                                allocation_request,
+                                actual,
+                                minimum,
+                                maximum,
+                                charger.get("priority", 1),
+                                actual_power,
+                                True,
+                            )
+                        )
+                        continue
+
                     inferred_phases = not charger["phases"]
                     if inferred_phases:
                         power_entity = charger["power_sensor"]
@@ -562,7 +737,7 @@ class Controller:
                             charger["id"] + " (" + ", ".join(phase.upper() for phase in assumed_zero) + ")"
                         )
                     chargers.append(
-                        Charger(
+                    Charger(
                             charger["id"],
                             charger["node"],
                             phases,
@@ -583,8 +758,8 @@ class Controller:
                 }
                 if self.applied_targets is None:
                     baseline_targets = {
-                        charger["id"]: self.read_output_current(charger["output"])
-                        for charger in self.config["chargers"]
+                        participant["id"]: self.read_output_target(participant)
+                        for participant in self.participants
                     }
                 else:
                     baseline_targets = dict(self.applied_targets)
@@ -601,12 +776,21 @@ class Controller:
                     else target
                     for charger_id, target in targets.items()
                 }
-                self.allowed = effective_targets
+                self.allowed = {
+                    participant["id"]: self.output_value(
+                        participant,
+                        effective_targets[participant["id"]],
+                    )
+                    for participant in self.participants
+                }
                 self.maximum_allowed = {
-                    charger_id: min(target, baseline_targets[charger_id])
-                    if pending and target > baseline_targets[charger_id]
-                    else target
-                    for charger_id, target in maximum_targets.items()
+                    participant["id"]: self.output_value(
+                        participant,
+                        min(maximum_targets[participant["id"]], baseline_targets[participant["id"]])
+                        if pending and maximum_targets[participant["id"]] > baseline_targets[participant["id"]]
+                        else maximum_targets[participant["id"]],
+                    )
+                    for participant in self.participants
                 }
 
                 for charger in self.config["chargers"]:
@@ -625,30 +809,39 @@ class Controller:
                         self.control_initialized.add(charger_id)
 
                 output_changes = [
-                    (target > baseline_targets[charger["id"]], charger, target)
-                    for charger in self.config["chargers"]
-                    if (target := effective_targets[charger["id"]]) != baseline_targets[charger["id"]]
+                    (
+                        target > baseline_targets[participant["id"]],
+                        participant,
+                        target,
+                    )
+                    for participant in self.participants
+                    if (target := effective_targets[participant["id"]])
+                    != baseline_targets[participant["id"]]
                 ]
                 written_outputs = set()
-                for increasing, charger, target in sorted(output_changes, key=lambda change: change[0]):
-                    charger_id = charger["id"]
-                    if not increasing and target == 0:
-                        output_state = self.hass.states.get(charger["output"])
+                for increasing, participant, target in sorted(
+                    output_changes,
+                    key=lambda change: change[0],
+                ):
+                    participant_id = participant["id"]
+                    if not increasing and target == 0 and not participant.get("battery"):
+                        output_state = self.hass.states.get(participant["output"])
                         output_minimum = (
                             output_state.attributes.get("min", 0)
                             if output_state is not None
                             else 0
                         )
-                        if not (
-                            charger.get("control_type", "none") != "none"
+                        if (
+                            participant.get("control_type", "none") != "none"
                             and finite_number(output_minimum)
                             and output_minimum > 0
                         ):
-                            await self.command(charger["output"], target)
-                            written_outputs.add(charger_id)
-                    else:
-                        await self.command(charger["output"], target)
-                        written_outputs.add(charger_id)
+                            continue
+                    await self.command(
+                        participant["output"],
+                        self.output_value(participant, target),
+                    )
+                    written_outputs.add(participant_id)
 
                 for charger in self.config["chargers"]:
                     charger_id = charger["id"]

@@ -1,5 +1,11 @@
 # Architecture Decisions
 
+# V0.6.0
+
+- Add batteries as separate power-based participants, not as manufacturer-specific chargers. A battery has a virtual W request, a configured existing W number output, selected phases, signed power feedback, and a priority in the existing shared allocator.
+- Treat battery charging as the only controlled direction. Normalize signed feedback so charging is positive and discharging is negative; derive balanced phase currents from nominal 230 V and round magnitudes up. Require fresh feedback, keep the existing reduction confirmation interlock, and fail closed on missing/invalid/stale battery power.
+- Leave inverter mode, discharge limit, grid charging, and SoC policy to the existing battery management. A successful Home Assistant number service is not physical acknowledgement; only a writable output and suitable feedback can participate, and neither replaces the battery BMS or independent electrical protection.
+
 # V0.5.0
 
 - Keep current-number outputs as the required manufacturer-independent control interface. Add optional per-charger button/select/switch pause and resume actions, using existing Home Assistant entities only; set current before resume and do not resume without an external request at or above minimum current.

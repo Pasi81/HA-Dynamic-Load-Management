@@ -56,6 +56,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       mainDistribution: "Hauptverteilung hinzufügen",
       childDistribution: "Unterverteilung hinzufügen",
       charger: "Ladestation hinzufügen",
+      battery: "Batterie hinzufügen",
       edit: "Bearbeiten",
       remove: "Entfernen",
       save: "Änderungen speichern",
@@ -130,6 +131,23 @@ class DynamicLoadManagementPanel extends HTMLElement {
       dependentNode: "Diese Stromverteilung enthält noch Unterverteilungen oder Ladestationen. Verschieben oder entfernen Sie diese zuerst.",
       deleteNodeConfirm: "Stromverteilung wirklich entfernen?",
       deleteChargerConfirm: "Ladestation wirklich entfernen?",
+      batteryName: "Technischer Schlüssel der Batterie",
+      batteryPowerSensor: "Lade-/Entladeleistungs-Sensor (W)",
+      batteryPhases: "Angeschlossene Außenleiter",
+      batteryMinimumPower: "Mindest-Ladeleistung (W)",
+      batteryMaximumPower: "Maximale Ladeleistung (W)",
+      batteryRequest: "Zahlen-Entität für den maximalen Ladewunsch",
+      batteryOutput: "Zahlen-Entität für die Ladeleistungsbegrenzung",
+      batterySign: "Vorzeichen des Leistungssensors",
+      batteryPositiveCharge: "Positiv beim Laden",
+      batteryNegativeCharge: "Negativ beim Laden",
+      batteryTolerance: "Toleranz für Leistungsbestätigung (W)",
+      batteryHelp: "Nur die Ladeleistung wird geregelt. Der Sensor muss frisch sein und vorzeichenrichtig Laden positiv bzw. Entladen negativ abbilden. Die Phasen werden für die konservative Stromrechnung gleichmäßig angenommen.",
+      batteryPower: "Batterie-Leistung",
+      maximumAllowedPower: "Max. zulässige Ladeleistung",
+      limitedPower: "Aktuell begrenzte Ladeleistung",
+      deleteBatteryConfirm: "Batterie wirklich entfernen?",
+      duplicateBatteryPowerSensor: "Jeder Leistungs-Sensor darf nur einmal verwendet werden.",
       duplicateName: "Dieser Name wird bereits verwendet.",
       powerSensorRequired: "Für eine Leistungsgrenze ist ein Wirkleistungssensor der Verteilung erforderlich.",
       chargerPowerSensorsRequired: "Für jede Wallbox unter einer Leistungsgrenze ist ein eigener Wirkleistungssensor erforderlich.",
@@ -159,6 +177,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       mainDistribution: "Add main distribution",
       childDistribution: "Add sub-distribution",
       charger: "Add charging station",
+      battery: "Add battery",
       edit: "Edit",
       remove: "Remove",
       save: "Save changes",
@@ -232,6 +251,23 @@ class DynamicLoadManagementPanel extends HTMLElement {
       dependentNode: "This distribution still contains sub-distributions or charging stations. Move or remove them first.",
       deleteNodeConfirm: "Remove this electrical distribution?",
       deleteChargerConfirm: "Remove this charging station?",
+      batteryName: "Technical battery key",
+      batteryPowerSensor: "Charge/discharge power sensor (W)",
+      batteryPhases: "Connected phases",
+      batteryMinimumPower: "Minimum charging power (W)",
+      batteryMaximumPower: "Maximum charging power (W)",
+      batteryRequest: "Number entity for the maximum charging request",
+      batteryOutput: "Number entity for the charging power limit",
+      batterySign: "Power sensor sign convention",
+      batteryPositiveCharge: "Positive while charging",
+      batteryNegativeCharge: "Negative while charging",
+      batteryTolerance: "Power confirmation tolerance (W)",
+      batteryHelp: "Only charging power is controlled. The sensor must be fresh and report charging positive and discharging negative after applying the sign setting. Phase current is estimated as balanced across the selected phases.",
+      batteryPower: "Battery power",
+      maximumAllowedPower: "Maximum allowed charging power",
+      limitedPower: "Currently limited charging power",
+      deleteBatteryConfirm: "Remove this battery?",
+      duplicateBatteryPowerSensor: "Each power sensor can only be used once.",
       duplicateName: "This name is already in use.",
       powerSensorRequired: "A power measurement sensor is required for a distribution power limit.",
       chargerPowerSensorsRequired: "Every charger below a power-limited distribution needs its own power sensor.",
@@ -257,6 +293,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
       "A power sensor is required for a maximum power limit": "powerSensorRequired",
       "A power sensor is required for chargers under a maximum power limit": "chargerPowerSensorsRequired",
       "Duplicate power sensor": "duplicatePowerSensor",
+      "Invalid or duplicate battery power sensor": "duplicateBatteryPowerSensor",
     };
     return translations[message] ? this._text(translations[message]) : message;
   }
@@ -307,6 +344,10 @@ class DynamicLoadManagementPanel extends HTMLElement {
 
   _chargers(nodeId) {
     return this._config.chargers.filter((charger) => charger.node === nodeId);
+  }
+
+  _batteries(nodeId) {
+    return (this._config.batteries || []).filter((battery) => battery.node === nodeId);
   }
 
   _displayLabel(item) {
@@ -406,6 +447,23 @@ class DynamicLoadManagementPanel extends HTMLElement {
     };
   }
 
+  _calculatedPower(battery, measurement) {
+    const state = Object.values(this._hass?.states || {}).find((candidate) =>
+      candidate.attributes?.dlm_battery_id === battery.id
+      && candidate.attributes?.dlm_measurement === measurement);
+    if (!state || ["unknown", "unavailable", "none", ""].includes(state.state)) {
+      return { value: null, error: "measurementUnavailable", entityId: state?.entity_id };
+    }
+    if (state.attributes?.unit_of_measurement !== "W") {
+      return { value: null, error: "measurementInvalid", entityId: state.entity_id };
+    }
+    const value = Number(state.state);
+    if (!Number.isFinite(value) || value < 0) {
+      return { value: null, error: "measurementInvalid", entityId: state.entity_id };
+    }
+    return { value, error: null, entityId: state.entity_id };
+  }
+
   _formatCurrent(value) {
     return new Intl.NumberFormat(this._hass?.language || "de-DE", {
       minimumFractionDigits: 1,
@@ -489,6 +547,39 @@ class DynamicLoadManagementPanel extends HTMLElement {
       </div>`;
   }
 
+  _renderOverviewBattery(battery) {
+    const maximum = this._calculatedPower(battery, "maximum_allowed_charge_power");
+    const limited = this._calculatedPower(battery, "limited_charge_power");
+    const actual = this._powerReading(battery.power_sensor, true);
+    const signedPower = actual.error
+      ? this._text(actual.error)
+      : `${this._formatPower(actual.value * (battery.charge_power_sign ?? 1))} W`;
+    const maximumValue = maximum.error
+      ? this._text(maximum.error)
+      : `${this._formatPower(maximum.value)} W`;
+    const limitedValue = limited.error
+      ? this._text(limited.error)
+      : `${this._formatPower(limited.value)} W`;
+    const controlState = this._chargerControlState(battery.id);
+    return `
+      <div class="overview-charger">
+        <span class="charger-arrow" aria-hidden="true">↳</span>
+        <strong>${this._escape(this._displayLabel(battery))}</strong>
+        <div class="charger-details">
+          <div class="charger-readings ${actual.error ? "measurement-error" : ""}" title="${this._escape(battery.power_sensor)}">
+            ${this._escape(this._text("batteryPower"))}: ${this._escape(signedPower)}
+          </div>
+          <div class="allowed-current ${maximum.error ? "measurement-error" : ""}" title="${this._escape(maximum.entityId || "")}">
+            ${this._escape(this._text("maximumAllowedPower"))}: ${this._escape(maximumValue)}
+          </div>
+          <div class="allowed-current ${limited.error ? "measurement-error" : ""}" title="${this._escape(limited.entityId || "")}">
+            ${this._escape(this._text("limitedPower"))}: ${this._escape(limitedValue)}
+          </div>
+          ${controlState ? `<div class="charger-control-status ${controlState.error ? "measurement-error" : ""}" title="${this._escape(controlState.error || "")}">${this._escape(this._chargerControlLabel(controlState))}</div>` : ""}
+        </div>
+      </div>`;
+  }
+
   _renderOverviewNode(node, depth = 0) {
     const phases = ["l1", "l2", "l3"].map((phase) => {
       const limit = node.limits[phase];
@@ -515,13 +606,14 @@ class DynamicLoadManagementPanel extends HTMLElement {
         ? this._text(powerReading.error)
         : `${this._formatPower(powerReading.value)}${powerLimit ? ` / ${this._formatPower(powerLimit)}` : ""} W`;
     const chargers = this._chargers(node.id).map((charger) => this._renderOverviewCharger(charger)).join("");
+    const batteries = this._batteries(node.id).map((battery) => this._renderOverviewBattery(battery)).join("");
     const children = this._children(node.id).map((child) => this._renderOverviewNode(child, depth + 1)).join("");
     return `
       <section class="overview-node ${depth ? "nested" : ""}">
         <h2>${this._escape(this._displayLabel(node))}</h2>
         <div class="phase-readings">${phases}</div>
         ${powerReading ? `<div class="phase-readings ${powerReading.error ? "measurement-error" : ""}" title="${this._escape(node.power_sensor)}">${this._escape(this._text("power"))}: ${this._escape(powerValue)}</div>` : ""}
-        ${chargers || children ? `<div class="overview-children">${chargers}${children}</div>` : ""}
+        ${chargers || batteries || children ? `<div class="overview-children">${chargers}${batteries}${children}</div>` : ""}
       </section>`;
   }
 
@@ -552,10 +644,27 @@ class DynamicLoadManagementPanel extends HTMLElement {
       </article>`;
   }
 
+  _renderBattery(battery) {
+    const phases = battery.phases.map((phase) => phase.toUpperCase()).join(", ");
+    return `
+      <article class="charger-card">
+        <div class="charger-symbol" aria-hidden="true">▰</div>
+        <div class="equipment-info">
+          <strong>${this._escape(this._displayLabel(battery))}</strong>
+          <span>${this._text("batteryPhases")}: ${this._escape(phases)} · ${this._formatPower(battery.min_charge_power_w)}–${this._formatPower(battery.max_charge_power_w)} W</span>
+        </div>
+        <div class="equipment-actions">
+          <button class="text-button" data-action="edit-battery" data-id="${this._escape(battery.id)}">${this._text("edit")}</button>
+          <button class="icon-button danger" aria-label="${this._text("remove")} ${this._escape(this._displayLabel(battery))}" data-action="remove-battery" data-id="${this._escape(battery.id)}">×</button>
+        </div>
+      </article>`;
+  }
+
   _renderNode(node, depth = 0) {
     const children = this._children(node.id);
     const chargers = this._chargers(node.id);
-    const dependent = children.length > 0 || chargers.length > 0;
+    const batteries = this._batteries(node.id);
+    const dependent = children.length > 0 || chargers.length > 0 || batteries.length > 0;
     const powerLimit = node.max_power_w
       ? ` · ${this._formatPower(node.max_power_w)} W`
       : "";
@@ -572,10 +681,13 @@ class DynamicLoadManagementPanel extends HTMLElement {
           </div>
         </article>
         <div class="branch-content">
-          ${chargers.length ? chargers.map((charger) => this._renderCharger(charger)).join("") : `<p class="empty-note">${this._text("noChargers")}</p>`}
+          ${chargers.map((charger) => this._renderCharger(charger)).join("")}
+          ${batteries.map((battery) => this._renderBattery(battery)).join("")}
+          ${chargers.length || batteries.length ? "" : `<p class="empty-note">${this._text("noChargers")}</p>`}
           <div class="add-actions">
             <button class="add-link" data-action="add-child" data-id="${this._escape(node.id)}"><span aria-hidden="true">＋</span>${this._text("childDistribution")}</button>
             <button class="add-link" data-action="add-charger" data-id="${this._escape(node.id)}"><span aria-hidden="true">＋</span>${this._text("charger")}</button>
+            <button class="add-link" data-action="add-battery" data-id="${this._escape(node.id)}"><span aria-hidden="true">＋</span>${this._text("battery")}</button>
           </div>
           ${children.map((child) => this._renderNode(child, depth + 1)).join("")}
         </div>
@@ -753,6 +865,55 @@ class DynamicLoadManagementPanel extends HTMLElement {
       </div>`;
   }
 
+  _renderBatteryForm() {
+    if (!["battery", "edit-battery"].includes(this._dialog?.kind)) return "";
+    const current = this._dialog.id
+      ? (this._config.batteries || []).find((battery) => battery.id === this._dialog.id)
+      : null;
+    const values = this._chargerDraft || {};
+    const selectedNode = values.node || current?.node || this._dialog.node;
+    const nodes = this._config.nodes.map((node) =>
+      `<option value="${this._escape(node.id)}" ${selectedNode === node.id ? "selected" : ""}>${this._escape(this._displayLabel(node))}</option>`
+    ).join("");
+    const phases = ["l1", "l2", "l3"].filter((phase) =>
+      values[`phase_${phase}`] !== undefined
+        ? values[`phase_${phase}`] === "yes"
+        : current?.phases.includes(phase) ?? true
+    );
+    const phaseFields = ["l1", "l2", "l3"].map((phase) => `
+      <label class="check-field">
+        <input type="checkbox" name="phase_${phase}" value="yes" ${phases.includes(phase) ? "checked" : ""}>
+        ${this._text("phase")} ${phase.toUpperCase()}
+      </label>`).join("");
+    const sign = Number(values.charge_power_sign ?? current?.charge_power_sign ?? 1);
+    return `
+      <div class="overlay">
+        <form class="dialog" data-form="battery">
+          <h2>${current ? this._text("edit") : this._text("battery")}</h2>
+          ${this._dialogError()}
+          <label class="field">${this._text("batteryName")}<input name="id" value="${this._escape(values.id || current?.id || "")}" ${current ? "readonly" : ""} required></label>
+          <label class="field">${this._text("displayName")}<input name="display_name" value="${this._escape(values.display_name !== undefined ? values.display_name : this._displayLabel(current || { id: "" }))}"></label>
+          <p class="help">${this._text("displayNameHelp")}</p>
+          <label class="field">${this._text("connectedNode")}<select name="node" required>${nodes}</select></label>
+          <fieldset class="phase-choice"><legend>${this._text("batteryPhases")}</legend>${phaseFields}</fieldset>
+          ${this._entityField("power_sensor", this._text("batteryPowerSensor"), "sensor", values.power_sensor || current?.power_sensor)}
+          <label class="field">${this._text("batterySign")}
+            <select name="charge_power_sign">
+              <option value="1" ${sign === 1 ? "selected" : ""}>${this._text("batteryPositiveCharge")}</option>
+              <option value="-1" ${sign === -1 ? "selected" : ""}>${this._text("batteryNegativeCharge")}</option>
+            </select>
+          </label>
+          ${this._numberField("min_charge_power_w", this._text("batteryMinimumPower"), values.min_charge_power_w ?? current?.min_charge_power_w ?? 690, 1, 1)}
+          ${this._numberField("max_charge_power_w", this._text("batteryMaximumPower"), values.max_charge_power_w ?? current?.max_charge_power_w ?? 30720, 1, 1)}
+          ${this._numberField("feedback_tolerance_w", this._text("batteryTolerance"), values.feedback_tolerance_w ?? current?.feedback_tolerance_w ?? 50, 0, 1)}
+          ${this._numberField("priority", this._text("priority"), values.priority ?? current?.priority ?? 1, 0, 1)}
+          ${this._entityField("output", this._text("batteryOutput"), "number", values.output || current?.output)}
+          <p class="help">${this._text("batteryHelp")}</p>
+          ${this._formActions()}
+        </form>
+      </div>`;
+  }
+
   _formActions() {
     return `
       <div class="dialog-actions">
@@ -763,7 +924,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
 
   _render() {
     if (!this.shadowRoot) return;
-    const config = this._config || { margin: 1, interval: 5, max_age: 60, nodes: [], chargers: [] };
+    const config = this._config || { margin: 1, interval: 5, max_age: 60, nodes: [], chargers: [], batteries: [] };
     const roots = config.nodes.filter((node) => node.parent === null);
     const isOverview = this._view === "overview";
     const tree = this._loading
@@ -771,7 +932,10 @@ class DynamicLoadManagementPanel extends HTMLElement {
       : roots.length
         ? roots.map((node) => this._renderNode(node)).join("")
         : `<div class="empty-state">${this._text("noNodes")}</div>`;
-    const modal = this._renderSettingsForm() || this._renderNodeForm() || this._renderChargerForm();
+    const modal = this._renderSettingsForm()
+      || this._renderNodeForm()
+      || this._renderChargerForm()
+      || this._renderBatteryForm();
     const content = isOverview
       ? this._renderOverview(roots)
       : `
@@ -971,6 +1135,8 @@ class DynamicLoadManagementPanel extends HTMLElement {
     if (action === "edit-node") this._dialog = { kind: "node", id };
     if (action === "add-charger") this._dialog = { kind: "charger", node: id };
     if (action === "edit-charger") this._dialog = { kind: "edit-charger", id };
+    if (action === "add-battery") this._dialog = { kind: "battery", node: id };
+    if (action === "edit-battery") this._dialog = { kind: "edit-battery", id };
     if (action === "close-dialog") this._dialog = null;
     if (action === "retry") {
       this._loaded = false;
@@ -979,6 +1145,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
     }
     if (action === "remove-node") this._removeNode(id);
     if (action === "remove-charger") this._removeCharger(id);
+    if (action === "remove-battery") this._removeBattery(id);
     this._render();
   }
 
@@ -1058,6 +1225,39 @@ class DynamicLoadManagementPanel extends HTMLElement {
         if (current) next.chargers[next.chargers.findIndex((item) => item.id === current.id)] = charger;
         else next.chargers.push(charger);
         await this._persist(next);
+      } else if (form.dataset.form === "battery") {
+        const batteries = next.batteries || [];
+        next.batteries = batteries;
+        const current = this._dialog.id
+          ? batteries.find((battery) => battery.id === this._dialog.id)
+          : null;
+        const phases = ["l1", "l2", "l3"].filter((phase) => values[`phase_${phase}`] === "yes");
+        if (!phases.length) throw new Error(this._text("noPhase"));
+        const minPower = Number(values.min_charge_power_w);
+        const maxPower = Number(values.max_charge_power_w);
+        if (minPower < 230 * phases.length || minPower > maxPower) {
+          throw new Error(this._text("invalidRange"));
+        }
+        const battery = {
+          id: current?.id || values.id.trim(),
+          display_name: values.display_name.trim(),
+          node: values.node,
+          phases,
+          power_sensor: values.power_sensor.trim(),
+          charge_power_sign: Number(values.charge_power_sign),
+          min_charge_power_w: minPower,
+          max_charge_power_w: maxPower,
+          feedback_tolerance_w: Number(values.feedback_tolerance_w),
+          priority: Number(values.priority),
+          output: values.output.trim(),
+        };
+        const duplicate = [...next.chargers, ...batteries].some(
+          (existing) => existing.id === battery.id && existing.id !== current?.id,
+        );
+        if (duplicate) throw new Error(this._text("duplicateName"));
+        if (current) batteries[batteries.findIndex((item) => item.id === current.id)] = battery;
+        else batteries.push(battery);
+        await this._persist(next);
       }
     } catch (error) {
       this._error = this._displayError(error);
@@ -1067,7 +1267,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
   }
 
   _removeNode(id) {
-    const dependent = this._children(id).length || this._chargers(id).length;
+    const dependent = this._children(id).length || this._chargers(id).length || this._batteries(id).length;
     if (dependent) {
       this._error = this._text("dependentNode");
       return;
@@ -1082,6 +1282,13 @@ class DynamicLoadManagementPanel extends HTMLElement {
     if (!window.confirm(this._text("deleteChargerConfirm"))) return;
     const next = structuredClone(this._config);
     next.chargers = next.chargers.filter((charger) => charger.id !== id);
+    this._persist(next);
+  }
+
+  _removeBattery(id) {
+    if (!window.confirm(this._text("deleteBatteryConfirm"))) return;
+    const next = structuredClone(this._config);
+    next.batteries = (next.batteries || []).filter((battery) => battery.id !== id);
     this._persist(next);
   }
 

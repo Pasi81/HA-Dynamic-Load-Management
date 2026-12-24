@@ -21,10 +21,19 @@ def node(id="root", parent=None, limit=32, measured=0, max_power_w=None, measure
     )
 
 
-def charger(id="one", node_id="root", phases=PHASES, request=16, actual=0, priority=1, actual_power_w=0):
+def charger(
+    id="one",
+    node_id="root",
+    phases=PHASES,
+    request=16,
+    actual=0,
+    priority=1,
+    actual_power_w=0,
+    battery=False,
+):
     return core.Charger(
         id, node_id, phases, request, dict.fromkeys(phases, actual),
-        priority=priority, actual_power_w=actual_power_w,
+        priority=priority, actual_power_w=actual_power_w, battery=battery,
     )
 
 
@@ -130,6 +139,15 @@ class AllocationTests(unittest.TestCase):
     def test_negative_charger_current_is_rejected(self):
         with self.assertRaises(ValueError):
             core.allocate([node()], [charger(actual=-1)])
+
+    def test_signed_battery_flow_is_removed_from_net_distribution_load(self):
+        result = core.allocate(
+            [node(limit=10, measured=-5)],
+            [charger(phases=("l1",), actual=-5, actual_power_w=-1150, battery=True)],
+            margin=1,
+        )
+
+        self.assertEqual(result, {"one": 9})
 
     def test_power_limit_caps_current_using_phase_count(self):
         result = core.allocate(

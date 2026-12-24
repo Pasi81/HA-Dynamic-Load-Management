@@ -74,6 +74,7 @@ class SetupFlowTests(unittest.IsolatedAsyncioTestCase):
                 "confirmation_timeout_s": 120,
                 "nodes": [],
                 "chargers": [],
+                "batteries": [],
             },
         )
         self.assertEqual(flow.unique_id, "main")
@@ -207,10 +208,25 @@ class PanelRegistrationTests(unittest.TestCase):
         self.assertIn('"dlm_measured_current": measurement["values"] if measurement else None', sensor_source)
         self.assertIn('estimatedCurrent: "aus Leistung geschätzt"', javascript_source)
 
+    def test_panel_configures_and_displays_batteries_as_power_participants(self):
+        javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
+        number_source = (ROOT / "number.py").read_text(encoding="utf-8")
+        sensor_source = (ROOT / "sensor.py").read_text(encoding="utf-8")
+
+        self.assertIn('data-action="add-battery"', javascript_source)
+        self.assertIn('data-form="battery"', javascript_source)
+        self.assertIn('this._entityField("output", this._text("batteryOutput"), "number"', javascript_source)
+        self.assertIn('this._numberField("max_charge_power_w"', javascript_source)
+        self.assertIn('this._entityField("power_sensor", this._text("batteryPowerSensor"), "sensor"', javascript_source)
+        self.assertIn("_calculatedPower(battery, \"maximum_allowed_charge_power\")", javascript_source)
+        self.assertIn("_calculatedPower(battery, \"limited_charge_power\")", javascript_source)
+        self.assertIn("RequestedChargePower", number_source)
+        self.assertIn("MaximumAllowedChargePower", sensor_source)
+
     def test_save_errors_are_shown_inside_modal_and_power_errors_are_translated(self):
         javascript_source = (ROOT / "static" / "panel.js").read_text(encoding="utf-8")
 
-        self.assertEqual(javascript_source.count("${this._dialogError()}"), 3)
+        self.assertEqual(javascript_source.count("${this._dialogError()}"), 4)
         self.assertIn("!this._dialog && this._error", javascript_source)
         self.assertIn(
             '"A power sensor is required for a maximum power limit": "powerSensorRequired"',

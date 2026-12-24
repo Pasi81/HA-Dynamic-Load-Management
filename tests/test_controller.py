@@ -70,6 +70,24 @@ def controlled_config(control_type="button"):
     return topology
 
 
+def battery_config():
+    topology = config()
+    topology["nodes"][0]["limits"] = dict.fromkeys(("l1", "l2", "l3"), 10)
+    topology["batteries"] = [{
+        "id": "storage",
+        "node": "root",
+        "phases": ["l1", "l2", "l3"],
+        "power_sensor": "sensor.battery_power",
+        "charge_power_sign": 1,
+        "min_charge_power_w": 690,
+        "max_charge_power_w": 11040,
+        "feedback_tolerance_w": 50,
+        "priority": 1,
+        "output": "number.battery_limit",
+    }]
+    return topology
+
+
 class Services:
     def __init__(self):
         self.calls = []
@@ -91,10 +109,13 @@ def hass():
     }
     for entity, state in (("number.limit", "0"), ("number.request", "0")):
         states[entity] = types.SimpleNamespace(state=state, last_updated=now, last_reported=now, attributes={})
-    for entity in ("sensor.root_power", "sensor.car_power"):
+    for entity in ("sensor.root_power", "sensor.car_power", "sensor.battery_power"):
         states[entity] = types.SimpleNamespace(
             state="0", last_updated=now, last_reported=now, attributes={"unit_of_measurement": "W"}
         )
+    states["number.battery_limit"] = types.SimpleNamespace(
+        state="0", last_updated=now, last_reported=now, attributes={"unit_of_measurement": "W"}
+    )
     return types.SimpleNamespace(states=states, services=Services())
 
 
@@ -169,6 +190,72 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             [(call[0], call[1], call[2]) for call in instance.services.calls],
             [("number", "set_value", {"entity_id": "number.limit", "value": 9})],
         )
+
+    async def test_battery_charge_power_is_limited_with_shared_phase_capacity(self):
+        instance = hass()
+        controller = controller_module.Controller(instance, battery_config())
+        controller.requests["storage"] = 11040
+
+        await controller.run()
+
+        self.assertEqual(controller.allowed, {"car": 0, "storage": 6210})
+        self.assertEqual(controller.maximum_allowed["storage"], 690)
+        self.assertEqual(
+            instance.services.calls,
+            [("number", "set_value", {"entity_id": "number.battery_limit", "value": 6210})],
+        )
+
+    async def test_battery_discharge_is_not_counted_as_available_capacity(self):
+        instance = hass()
+        instance.states["sensor.battery_power"].state = "-6900"
+        controller = controller_module.Controller(instance, battery_config())
+        controller.requests["storage"] = 11040
+
+        await controller.run()
+
+        self.assertEqual(controller.allowed["storage"], 0)
+        self.assertEqual(instance.services.calls, [])
+
+    async def test_battery_allocation_respects_distribution_power_limit(self):
+        instance = hass()
+        topology = battery_config()
+        topology["nodes"][0].update({"max_power_w": 5000, "power_sensor": "sensor.root_power"})
+        topology["chargers"][0]["power_sensor"] = "sensor.car_power"
+        topology["nodes"][0]["limits"] = dict.fromkeys(("l1", "l2", "l3"), 32)
+        instance.states["sensor.root_power"].state = "3000"
+        controller = controller_module.Controller(instance, topology)
+        controller.requests["storage"] = 11040
+
+        await controller.run()
+
+        self.assertEqual(controller.allowed["storage"], 1380)
+
+    async def test_battery_power_reduction_waits_for_fresh_feedback(self):
+        instance = hass()
+        instance.states["sensor.battery_power"].state = "6210"
+        instance.states["number.battery_limit"].state = "6210"
+        for phase in ("l1", "l2", "l3"):
+            instance.states[f"sensor.{phase}"].state = "9"
+        topology = battery_config()
+        topology["confirmation_duration_s"] = 1
+        controller = controller_module.Controller(instance, topology)
+
+        await controller.run()
+
+        self.assertEqual(controller.charger_control_states["storage"]["state"], "stopping")
+        self.assertEqual(
+            instance.services.calls,
+            [("number", "set_value", {"entity_id": "number.battery_limit", "value": 0})],
+        )
+
+        instance.states["sensor.battery_power"].state = "0"
+        for phase in ("l1", "l2", "l3"):
+            instance.states[f"sensor.{phase}"].state = "0"
+        await controller.run()
+        controller.pending_confirmations["storage"]["below_since"] -= timedelta(seconds=2)
+        await controller.run()
+
+        self.assertEqual(controller.charger_control_states["storage"]["state"], "reduction_confirmed")
 
     async def test_current_reductions_are_sent_before_increases(self):
         instance = hass()
@@ -740,6 +827,31 @@ class ValidationTests(unittest.TestCase):
         topology["chargers"][0]["power_sensor"] = topology["nodes"][0]["power_sensor"]
 
         with self.assertRaisesRegex(ValueError, "Duplicate power sensor"):
+            controller_module.validate(topology)
+
+    def test_battery_requires_power_feedback_and_nonconflicting_output(self):
+        topology = battery_config()
+        self.assertEqual(controller_module.validate(topology), topology)
+
+        topology = battery_config()
+        topology["chargers"][0]["power_sensor"] = "sensor.car_power"
+        topology["batteries"][0]["power_sensor"] = "sensor.car_power"
+        with self.assertRaisesRegex(ValueError, "battery power sensor"):
+            controller_module.validate(topology)
+
+        topology = battery_config()
+        topology["batteries"][0]["power_sensor"] = "sensor.car"
+        with self.assertRaisesRegex(ValueError, "battery power sensor"):
+            controller_module.validate(topology)
+
+        topology = battery_config()
+        topology["batteries"][0]["output"] = topology["chargers"][0]["output"]
+        with self.assertRaisesRegex(ValueError, "battery output"):
+            controller_module.validate(topology)
+
+        topology = battery_config()
+        topology["batteries"][0]["min_charge_power_w"] = 100
+        with self.assertRaisesRegex(ValueError, "battery charging power limits"):
             controller_module.validate(topology)
 
 

@@ -6,6 +6,7 @@
 - Add actuator feedback and safe handling of delayed current changes.
 - Add Home Assistant integration tests and improve sensor handling.
 - Validate charger pause behavior and communication failures.
+- Validate battery charge-limit number entities, signed power sensor conventions, and phase allocation in a real Home Assistant installation before hardware use.
 
 ## V0.1.x and later
 

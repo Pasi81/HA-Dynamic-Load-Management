@@ -1,5 +1,13 @@
 # Changelog
 
+# V0.6.0
+
+### Added
+
+- Add manufacturer-independent, charge-only battery participants with virtual W charging requests and shared priority allocation against the existing phase-current and power limits.
+- Require fresh signed battery power feedback, estimate balanced phase current conservatively at 230 V per selected phase, and keep the reduction-confirmation interlock before reallocating released capacity.
+- Add battery configuration and live overview values for measured, maximum-allowed, and currently limited charging power.
+
 # V0.5.0
 
 ### Added

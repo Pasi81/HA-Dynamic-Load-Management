@@ -51,6 +51,21 @@ Die folgende Topologie zeigt das gespeicherte Datenmodell als Referenz. Sie muss
       "pause_entity": "button.wb1_pause",
       "resume_entity": "button.wb1_start"
     }
+  ],
+  "batteries": [
+    {
+      "id": "akku",
+      "display_name": "Batterie",
+      "node": "haus",
+      "phases": ["l1", "l2", "l3"],
+      "power_sensor": "sensor.akku_leistung",
+      "charge_power_sign": 1,
+      "min_charge_power_w": 690,
+      "max_charge_power_w": 30720,
+      "feedback_tolerance_w": 50,
+      "priority": 1,
+      "output": "number.akku_ladeleistungsgrenze"
+    }
   ]
 }
 ```
@@ -66,3 +81,31 @@ Leistungssensoren müssen endliche Werte mit Einheit `W` liefern. Ein Verteilung
 Die Verteilungswerte sind Nettoströme. Einspeisung kann daher dazu führen, dass der gemessene Verteilungsstrom kleiner als die Summe der Wallboxströme ist; das ist für sich allein kein Widerspruch. Der Regler schätzt daraus den sonstigen Nettoverbrauch und hält die Zuteilung weiterhin auf den externen Ladewunsch und die konfigurierten Grenzwerte begrenzt. Kurzzeitige Messabweichungen oder zeitversetzte Sensoren können dennoch zu falschen Ergebnissen führen.
 
 Im Modus `forward` erhält `output` den angeforderten Strom, begrenzt durch die verfügbare Anlagenkapazität. Im Modus `separate_limit` ist zusätzlich `"requested_output": "number.wb1_request"` erforderlich: Dorthin wird der externe Wunsch (höchstens `max_amp`) geschrieben; `output` erhält unabhängig davon den von der Anlagenkapazität erlaubten Stromgrenzwert. Dieser Grenzwert darf größer als der aktuelle Wunsch sein, erhöht den Wunsch aber nicht. Da die Grenzwerte im Modus `separate_limit` unabhängig vom Wunsch berechnet werden, nehmen alle Wallboxen an dieser Grenzwert-Zuteilung teil. Die Live-Übersicht zeigt sowohl den request-unabhängigen Maximalstrom aus verfügbarer Anlagenkapazität als auch den aktuell request-begrenzten Strom. Die konfigurierten Zahlen-Ausgänge sind für die Stromvorgabe erforderlich. Pause-/Wiederaufnahme-Aktionen sind optional und verwenden vorhandene Entitäten; es werden keine zusätzlichen Steuerungsentitäten angelegt. Bei einem Ziel von 0 A schreibt DLM 0 auf `output` (und im Modus `separate_limit` auf `requested_output`), sofern der Ausgang dies zulässt. Ist 0 A wegen einer Mindestgrenze, etwa 6 A, nicht setzbar, wird kein positiver Ersatzstrom gesendet; eine konfigurierte Pause-Aktion wird stattdessen aufgerufen. Ein erfolgreicher Serviceaufruf beweist **nicht**, dass die Wallbox den Wert physisch übernommen oder den Ladevorgang beendet hat. Das Messfeedback muss eine Senkung für die konfigurierte Dauer bestätigen, bevor Kapazität freigegeben wird. Die Ausgänge dürfen keiner weiteren Wallbox zugeordnet sein. Bei einem Controllerfehler versucht DLM eine konfigurierte Pause und 0 A für alle Wallboxen; schlägt dies fehl, wird der Fehler sichtbar gemeldet. Ungültige oder veraltete Verteilungsmessungen machen beide berechneten Ströme unbekannt. Fehler beim Schreiben bleiben getrennt von gültig berechneten Stromwerten sichtbar. Bei Änderungen werden niedrigere Stromvorgaben vor höheren gesendet.
+
+## Batterie
+
+Eine Batterie wird separat unter einer Stromverteilung ergänzt. Wählen Sie die tatsächlich angeschlossenen Außenleiter, den W-Leistungssensor der Batterie und ein Vorzeichen: `charge_power_sign: 1` bedeutet, der Sensorwert ist beim Laden positiv; `-1` bedeutet, er ist beim Laden negativ. Nach dieser Normalisierung muss Laden positiv und Entladen negativ sein. Prüfen Sie die Richtung anhand eines bekannten Lade- und Entladezustands. Die Batterie-Leistung muss frisch sein; fehlt sie, ist sie ungültig oder veraltet, wird die Berechnung fail-closed verworfen.
+
+`min_charge_power_w` definiert die kleinste positive Zuteilung und muss mindestens `230 W × Anzahl aktiver Phasen` betragen. Der Regler rechnet die Batterieleistungsanforderung intern mit nominal 230 V in Ampere um; positive Vorgaben werden in ganzen Ampere pro ausgewählter Phase vergeben, d. h. in Leistungsschritten von `230 W × Anzahl aktiver Phasen`. Er rundet eine Zuteilung nach unten und erhöht nie den virtuellen externen Ladeleistungswunsch. `max_charge_power_w` ist eine zusätzliche harte Obergrenze; `priority` wird gemeinsam mit den Wallboxprioritäten ausgewertet.
+
+Als `output` muss eine vorhandene, beschreibbare `number`-Entität in W gewählt werden, die 0 W akzeptiert. Diese Entität ist die reine Ladeleistungsgrenze. DLM erzeugt zusätzlich `number.dlm_<id>_charge_request` als externen Ladeleistungswunsch sowie Sensoren für maximal zulässige und aktuell begrenzte Ladeleistung. Der Wunsch startet nach jedem Home-Assistant-Neustart bzw. Neuladen bei 0 W. DLM steuert weder Entladen noch Betriebsmodus, Netzladen, PV-Modus oder SoC-Grenzen. Das vorhandene Wechselrichter-/Batteriemanagement muss diese Aufgaben weiterhin sicher übernehmen.
+
+Deaktivierte oder nur lesbare Batterie-Entitäten sind keine geeigneten Ausgänge. In Home Assistant angezeigte Diagnosewerte wie maximale Ladeleistung oder Lade-/Entlade-Referenzleistung sind nicht automatisch schreibbare Sollwerte. Vor dem Speichern muss eine aktive, beschreibbare Leistungsgrenzen-`number` verfügbar sein. Der Vorzeichenmodus und die Ladephasen müssen an der realen Anlage geprüft werden; der Home-Assistant-Serviceaufruf allein beweist nicht, dass die Batterie den Sollwert umgesetzt hat. Eine frische Leistungsrückmeldung bestätigt eine Absenkung erst nach der konfigurierten Stabilitätsdauer; bis dahin bleibt die frei gewordene Anlagenkapazität gesperrt.
+
+Referenz für den Batterieabschnitt der Topologie:
+
+```json
+{
+  "id": "akku",
+  "display_name": "Batterie",
+  "node": "haus",
+  "phases": ["l1", "l2", "l3"],
+  "power_sensor": "sensor.akku_leistung",
+  "charge_power_sign": 1,
+  "min_charge_power_w": 690,
+  "max_charge_power_w": 30720,
+  "feedback_tolerance_w": 50,
+  "priority": 1,
+  "output": "number.akku_ladeleistungsgrenze"
+}
+```

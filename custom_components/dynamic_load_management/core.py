@@ -44,6 +44,7 @@ class Charger:
     max_amp: float = 16
     priority: int = 1
     actual_power_w: float = 0
+    battery: bool = False
 
 
 def allocate(nodes, chargers, margin=1):
@@ -75,7 +76,8 @@ def allocate(nodes, chargers, margin=1):
         if not charger.phases or len(set(charger.phases)) != len(charger.phases) or not set(charger.phases) <= set(PHASES):
             raise ValueError("Invalid charger phases")
         if set(charger.actual) != set(charger.phases) or any(
-            not finite_number(value) or value < 0 for value in charger.actual.values()
+            not finite_number(value) or (value < 0 and not charger.battery)
+            for value in charger.actual.values()
         ):
             raise ValueError("Invalid charger measurements")
         if not all(finite_number(value) for value in (charger.min_amp, charger.max_amp, charger.request)):
@@ -84,7 +86,9 @@ def allocate(nodes, chargers, margin=1):
             raise ValueError("Invalid charger limits or request")
         if not isinstance(charger.priority, int) or isinstance(charger.priority, bool):
             raise ValueError("Invalid charger priority")
-        if not finite_number(charger.actual_power_w) or charger.actual_power_w < 0:
+        if not finite_number(charger.actual_power_w) or (
+            charger.actual_power_w < 0 and not charger.battery
+        ):
             raise ValueError("Invalid charger power measurement")
 
     residual = {}

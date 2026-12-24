@@ -20,6 +20,9 @@
 - Reject invalid or unavailable distribution measurements and attempt to set every charger current output to 0 A on errors.
 - Do not send a positive fallback if a number entity rejects 0 A; report the failure explicitly and do not claim a physical pause.
 - Optionally configure manufacturer-independent Home Assistant button, select, or switch pause/resume actions per charger without making them required outputs or creating additional entities.
+- Support batteries as separate power-based participants with virtual W charging requests, a configured writable W number output, and a priority shared with chargers.
+- Require fresh signed battery power feedback, normalize charge/discharge sign explicitly, estimate phase current conservatively over user-selected phases, and confirm reductions before redistributing capacity.
+- Keep battery control charge-only: do not activate charging/discharging modes, grid charging, discharge setpoints, or state-of-charge limits.
 - Set a current limit before resuming a charger, and resume only when an external request reaches its minimum current.
 - After current reductions, require fresh measured current or power to remain within the new target for a configurable duration before reallocating released capacity; keep increases blocked when feedback is missing, stale, above target, or timed out.
 - Explicitly document safety limitations and do not replace independent electrical protection.

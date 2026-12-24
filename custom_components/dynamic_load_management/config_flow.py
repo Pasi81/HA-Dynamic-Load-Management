@@ -31,6 +31,7 @@ class DlmFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     "confirmation_timeout_s": 120,
                     "nodes": [],
                     "chargers": [],
+                    "batteries": [],
                 }
             },
         )
