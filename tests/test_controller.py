@@ -88,6 +88,16 @@ def battery_config():
     return topology
 
 
+def eos_battery_config():
+    topology = battery_config()
+    topology["batteries"][0].update({
+        "request_source": "eos",
+        "instruction_entity": "sensor.eos_storage",
+        "instruction_max_age_s": 3600,
+    })
+    return topology
+
+
 class Services:
     def __init__(self):
         self.calls = []
@@ -115,6 +125,9 @@ def hass():
         )
     states["number.battery_limit"] = types.SimpleNamespace(
         state="0", last_updated=now, last_reported=now, attributes={"unit_of_measurement": "W"}
+    )
+    states["sensor.eos_storage"] = types.SimpleNamespace(
+        state="IDLE", last_updated=now, last_reported=now, attributes={}
     )
     return types.SimpleNamespace(states=states, services=Services())
 
@@ -204,6 +217,86 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             instance.services.calls,
             [("number", "set_value", {"entity_id": "number.battery_limit", "value": 6210})],
         )
+
+    async def test_eos_forced_charge_request_is_allocated_and_forwarded(self):
+        instance = hass()
+        instance.states["sensor.eos_storage"].state = "forced_charge"
+        instance.states["sensor.eos_storage"].attributes["operation_mode_factor"] = 0.5
+        controller = controller_module.Controller(instance, eos_battery_config())
+
+        await controller.run()
+
+        self.assertTrue(controller.healthy)
+        self.assertEqual(controller.allowed["storage"], 5520)
+        self.assertEqual(
+            controller.eos_instructions["storage"]["requested_charge_power_w"],
+            5520,
+        )
+        self.assertEqual(
+            instance.services.calls,
+            [("number", "set_value", {"entity_id": "number.battery_limit", "value": 5520})],
+        )
+
+    async def test_eos_charge_modes_do_not_misread_discharge_factor(self):
+        instance = hass()
+        controller = controller_module.Controller(instance, eos_battery_config())
+        battery = controller.config["batteries"][0]
+        instruction = instance.states["sensor.eos_storage"]
+
+        instruction.state = "SELF_CONSUMPTION"
+        instruction.attributes["operation_mode_factor"] = 0.1
+        request, _ = controller.read_eos_charge_request(battery)
+        self.assertEqual(request, 11040)
+
+        instruction.attributes["pv_charge_limit_w"] = 4000
+        request, _ = controller.read_eos_charge_request(battery)
+        self.assertEqual(request, 4000)
+
+        instruction.state = "IDLE"
+        request, _ = controller.read_eos_charge_request(battery)
+        self.assertEqual(request, 0)
+
+    async def test_repeated_report_does_not_refresh_old_eos_instruction(self):
+        instance = hass()
+        state = instance.states["sensor.eos_storage"]
+        state.state = "non_export"
+        state.last_updated -= timedelta(hours=2)
+        controller = controller_module.Controller(instance, eos_battery_config())
+        with self.assertLogs("dlm_test.controller", level="ERROR"):
+            await controller.run()
+        self.assertIn("Stale EOS", controller.status)
+        state.attributes["generated_at"] = state.last_reported.isoformat()
+        await controller.run()
+        self.assertEqual(controller.allowed["storage"], 6210)
+        state.attributes["generated_at"] = state.last_updated.isoformat()
+        with self.assertLogs("dlm_test.controller", level="ERROR"):
+            await controller.run()
+        self.assertIsNone(controller.eos_instructions["storage"])
+        self.assertEqual(instance.services.calls[-1][2], {"entity_id": "number.battery_limit", "value": 0})
+
+    async def test_stale_or_invalid_eos_instruction_fails_closed(self):
+        for mode, attributes, stale in (
+            ("UNKNOWN_MODE", {}, False),
+            ("FORCED_CHARGE", {}, False),
+            ("FORCED_CHARGE", {"operation_mode_factor": 1.1}, False),
+            ("NON_EXPORT", {"generated_at": "invalid"}, False),
+            ("NON_EXPORT", {"pv_charge_limit_w": -1}, False),
+            ("NON_EXPORT", {}, True),
+        ):
+            with self.subTest(mode=mode, stale=stale):
+                instance = hass()
+                state = instance.states["sensor.eos_storage"]
+                state.state = mode
+                state.attributes.update(attributes)
+                if stale:
+                    state.last_reported -= timedelta(hours=2)
+                controller = controller_module.Controller(instance, eos_battery_config())
+
+                with self.assertLogs("dlm_test.controller", level="ERROR"):
+                    await controller.run()
+
+                self.assertFalse(controller.healthy)
+                self.assertIsNone(controller.allowed["storage"])
 
     async def test_battery_discharge_is_not_counted_as_available_capacity(self):
         instance = hass()
@@ -847,6 +940,20 @@ class ValidationTests(unittest.TestCase):
         topology = battery_config()
         topology["batteries"][0]["output"] = topology["chargers"][0]["output"]
         with self.assertRaisesRegex(ValueError, "battery output"):
+            controller_module.validate(topology)
+
+    def test_eos_battery_instruction_requires_valid_sensor_and_age(self):
+        topology = eos_battery_config()
+        self.assertEqual(controller_module.validate(topology), topology)
+
+        topology = eos_battery_config()
+        topology["batteries"][0]["instruction_entity"] = "number.eos_storage"
+        with self.assertRaisesRegex(ValueError, "EOS instruction sensor"):
+            controller_module.validate(topology)
+
+        topology = eos_battery_config()
+        topology["batteries"][0]["instruction_max_age_s"] = 0
+        with self.assertRaisesRegex(ValueError, "EOS instruction maximum age"):
             controller_module.validate(topology)
 
         topology = battery_config()

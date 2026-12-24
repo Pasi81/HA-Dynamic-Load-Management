@@ -1,5 +1,11 @@
 # Changelog
 
+# V0.6.1
+
+### Added
+
+- Accept fresh Akkudoktor-EOS battery instruction sensors as an alternative battery charge-request source. Translate only documented charging modes and limits, reject stale or unsupported instructions fail-closed, and show the parsed EOS instruction in the battery overview.
+
 # V0.6.0
 
 ### Added

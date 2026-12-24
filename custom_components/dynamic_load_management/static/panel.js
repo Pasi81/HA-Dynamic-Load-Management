@@ -137,6 +137,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
       batteryMinimumPower: "Mindest-Ladeleistung (W)",
       batteryMaximumPower: "Maximale Ladeleistung (W)",
       batteryRequest: "Zahlen-Entität für den maximalen Ladewunsch",
+      batteryRequestSource: "Quelle des Ladeleistungswunsches",
+      batteryRequestManual: "Manuelle DLM-Zahlen-Entität",
+      batteryRequestEos: "Akkudoktor-EOS-Anweisung",
+      batteryEosInstruction: "EOS-Anweisungs-Entität",
+      batteryEosMaxAge: "Maximales EOS-Anweisungsalter (Sekunden)",
+      batteryEosInstructionStatus: "EOS-Anweisung",
       batteryOutput: "Zahlen-Entität für die Ladeleistungsbegrenzung",
       batterySign: "Vorzeichen des Leistungssensors",
       batteryPositiveCharge: "Positiv beim Laden",
@@ -257,6 +263,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
       batteryMinimumPower: "Minimum charging power (W)",
       batteryMaximumPower: "Maximum charging power (W)",
       batteryRequest: "Number entity for the maximum charging request",
+      batteryRequestSource: "Charging request source",
+      batteryRequestManual: "Manual DLM number entity",
+      batteryRequestEos: "Akkudoktor EOS instruction",
+      batteryEosInstruction: "EOS instruction entity",
+      batteryEosMaxAge: "Maximum EOS instruction age (seconds)",
+      batteryEosInstructionStatus: "EOS instruction",
       batteryOutput: "Number entity for the charging power limit",
       batterySign: "Power sensor sign convention",
       batteryPositiveCharge: "Positive while charging",
@@ -461,7 +473,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
     if (!Number.isFinite(value) || value < 0) {
       return { value: null, error: "measurementInvalid", entityId: state.entity_id };
     }
-    return { value, error: null, entityId: state.entity_id };
+    return {
+      value,
+      error: null,
+      entityId: state.entity_id,
+      eosInstruction: state.attributes?.dlm_eos_instruction,
+    };
   }
 
   _formatCurrent(value) {
@@ -560,6 +577,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
     const limitedValue = limited.error
       ? this._text(limited.error)
       : `${this._formatPower(limited.value)} W`;
+    const eosInstruction = limited.eosInstruction;
+    const eosInstructionValue = battery.request_source === "eos"
+      ? eosInstruction
+        ? `${eosInstruction.mode} · ${this._formatPower(eosInstruction.requested_charge_power_w)} W · ${this._formatPower(eosInstruction.age_s)} s`
+        : this._text("measurementUnavailable")
+      : null;
     const controlState = this._chargerControlState(battery.id);
     return `
       <div class="overview-charger">
@@ -575,6 +598,7 @@ class DynamicLoadManagementPanel extends HTMLElement {
           <div class="allowed-current ${limited.error ? "measurement-error" : ""}" title="${this._escape(limited.entityId || "")}">
             ${this._escape(this._text("limitedPower"))}: ${this._escape(limitedValue)}
           </div>
+          ${eosInstructionValue !== null ? `<div class="charger-control-status ${eosInstruction ? "" : "measurement-error"}" title="${this._escape(battery.instruction_entity)}">${this._escape(this._text("batteryEosInstructionStatus"))}: ${this._escape(eosInstructionValue)}</div>` : ""}
           ${controlState ? `<div class="charger-control-status ${controlState.error ? "measurement-error" : ""}" title="${this._escape(controlState.error || "")}">${this._escape(this._chargerControlLabel(controlState))}</div>` : ""}
         </div>
       </div>`;
@@ -886,6 +910,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
         ${this._text("phase")} ${phase.toUpperCase()}
       </label>`).join("");
     const sign = Number(values.charge_power_sign ?? current?.charge_power_sign ?? 1);
+    const requestSource = values.request_source || current?.request_source || "number";
+    const requestFields = requestSource === "eos"
+      ? `
+          ${this._entityField("instruction_entity", this._text("batteryEosInstruction"), "sensor", values.instruction_entity || current?.instruction_entity)}
+          ${this._numberField("instruction_max_age_s", this._text("batteryEosMaxAge"), values.instruction_max_age_s ?? current?.instruction_max_age_s ?? 3600, 1, 1)}`
+      : `<p class="help">${this._text("batteryRequestManual")}</p>`;
     return `
       <div class="overlay">
         <form class="dialog" data-form="battery">
@@ -907,6 +937,13 @@ class DynamicLoadManagementPanel extends HTMLElement {
           ${this._numberField("max_charge_power_w", this._text("batteryMaximumPower"), values.max_charge_power_w ?? current?.max_charge_power_w ?? 30720, 1, 1)}
           ${this._numberField("feedback_tolerance_w", this._text("batteryTolerance"), values.feedback_tolerance_w ?? current?.feedback_tolerance_w ?? 50, 0, 1)}
           ${this._numberField("priority", this._text("priority"), values.priority ?? current?.priority ?? 1, 0, 1)}
+          <label class="field">${this._text("batteryRequestSource")}
+            <select name="request_source">
+              <option value="number" ${requestSource === "number" ? "selected" : ""}>${this._text("batteryRequestManual")}</option>
+              <option value="eos" ${requestSource === "eos" ? "selected" : ""}>${this._text("batteryRequestEos")}</option>
+            </select>
+          </label>
+          ${requestFields}
           ${this._entityField("output", this._text("batteryOutput"), "number", values.output || current?.output)}
           <p class="help">${this._text("batteryHelp")}</p>
           ${this._formActions()}
@@ -1087,6 +1124,16 @@ class DynamicLoadManagementPanel extends HTMLElement {
   }
 
   _onChange(event) {
+    const batteryForm = event.target.closest('form[data-form="battery"]');
+    if (batteryForm && event.target.name === "request_source") {
+      const values = Object.fromEntries(new FormData(batteryForm).entries());
+      for (const phase of ["l1", "l2", "l3"]) {
+        values[`phase_${phase}`] = batteryForm.elements.namedItem(`phase_${phase}`).checked ? "yes" : "no";
+      }
+      this._chargerDraft = { ...this._chargerDraft, ...values };
+      this._render();
+      return;
+    }
     const form = event.target.closest('form[data-form="charger"]');
     if (form && (
       event.target.name.startsWith("phase_")
@@ -1250,7 +1297,12 @@ class DynamicLoadManagementPanel extends HTMLElement {
           feedback_tolerance_w: Number(values.feedback_tolerance_w),
           priority: Number(values.priority),
           output: values.output.trim(),
+          request_source: values.request_source || "number",
         };
+        if (battery.request_source === "eos") {
+          battery.instruction_entity = values.instruction_entity.trim();
+          battery.instruction_max_age_s = Number(values.instruction_max_age_s);
+        }
         const duplicate = [...next.chargers, ...batteries].some(
           (existing) => existing.id === battery.id && existing.id !== current?.id,
         );

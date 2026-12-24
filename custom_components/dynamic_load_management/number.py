@@ -15,6 +15,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     entities.extend(
         RequestedChargePower(controller, battery)
         for battery in controller.config.get("batteries", [])
+        if battery.get("request_source", "number") == "number"
     )
     async_add_entities(entities)
 

@@ -98,6 +98,7 @@ class AllowedChargePower(SensorEntity):
             "dlm_measured_current": measurement["values"] if measurement else None,
             "dlm_current_estimated": bool(measurement and measurement["estimated"]),
             "dlm_control_state": self.controller.charger_control_states[self.battery_id],
+            "dlm_eos_instruction": self.controller.eos_instructions.get(self.battery_id),
         }
 
 

@@ -1,5 +1,11 @@
 # Architecture Decisions
 
+# V0.6.1
+
+- Allow an EOS Home Assistant instruction sensor to replace the manual virtual battery request, without adding vendor-specific device control or changing the writable battery limit output.
+- Translate only documented charge modes into requests; treat discharge-only modes as zero charge, apply `operation_mode_factor` only for `FORCED_CHARGE`, optionally cap with `pv_charge_limit_w`, and fail closed for stale, invalid, unavailable, or unknown instructions.
+- Keep EOS instruction age separate from physical measurement age and expose accepted instruction details for diagnosis. DLM remains a charge limiter; EOS or the battery manager continues to own operating mode and discharge policy.
+
 # V0.6.0
 
 - Add batteries as separate power-based participants, not as manufacturer-specific chargers. A battery has a virtual W request, a configured existing W number output, selected phases, signed power feedback, and a priority in the existing shared allocator.
