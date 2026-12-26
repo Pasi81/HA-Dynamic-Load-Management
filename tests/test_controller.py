@@ -204,6 +204,19 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             [("number", "set_value", {"entity_id": "number.limit", "value": 9})],
         )
 
+    async def test_zero_target_clamps_to_output_minimum(self):
+        instance = hass()
+        instance.states["number.limit"].attributes = {"min": 6, "max": 16, "step": 1}
+        controller = controller_module.Controller(instance, config())
+        controller.requests["car"] = 0
+
+        await controller.command("number.limit", 0)
+
+        self.assertEqual(
+            instance.services.calls,
+            [("number", "set_value", {"entity_id": "number.limit", "value": 6})],
+        )
+
     async def test_battery_charge_power_is_limited_with_shared_phase_capacity(self):
         instance = hass()
         controller = controller_module.Controller(instance, battery_config())
@@ -580,9 +593,9 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             ("number", "set_value", {"entity_id": "number.limit", "value": 9}),
             [(domain, service, data) for domain, service, data in instance.services.calls],
         )
-        self.assertIn(
-            ("number", "set_value", {"entity_id": "number.request", "value": 0}),
-            [(domain, service, data) for domain, service, data in instance.services.calls],
+        self.assertNotIn(
+            "number.request",
+            [data["entity_id"] for _, _, data in instance.services.calls],
         )
 
     async def test_separate_limit_does_not_raise_a_below_minimum_request(self):
@@ -593,9 +606,9 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await controller.run()
 
         self.assertEqual(controller.allowed["car"], 9)
-        self.assertIn(
-            ("number", "set_value", {"entity_id": "number.request", "value": 5}),
-            [(domain, service, data) for domain, service, data in instance.services.calls],
+        self.assertNotIn(
+            "number.request",
+            [data["entity_id"] for _, _, data in instance.services.calls],
         )
 
     async def test_unavailable_output_fails_without_enabling(self):
@@ -686,16 +699,17 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("sensor.root_power", reported_at)
         self.assertIn("sensor.car_power", reported_at)
 
-    async def test_separate_request_updates_when_limit_unchanged(self):
+    async def test_separate_request_is_not_written_back_to_virtual_number(self):
         instance = hass()
         controller = controller_module.Controller(instance, config("separate_limit"))
         controller.requests["car"] = 12
         await controller.run()
         controller.requests["car"] = 14
         await controller.run()
-        requests = [data["value"] for _, service, data in instance.services.calls
-                    if service == "set_value" and data["entity_id"] == "number.request"]
-        self.assertEqual(requests, [12, 14])
+        self.assertNotIn(
+            "number.request",
+            [data["entity_id"] for _, _, data in instance.services.calls],
+        )
         self.assertEqual(controller.allowed["car"], 9)
 
     async def test_maximum_current_is_available_independently_of_request(self):

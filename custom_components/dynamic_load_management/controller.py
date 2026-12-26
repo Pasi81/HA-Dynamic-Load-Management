@@ -18,6 +18,7 @@ from .core import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_ACTION_TIMEOUT_SECONDS = 5
 
 
 def validate(config):
@@ -557,7 +558,25 @@ class Controller:
             raise ValueError("Missing or unavailable output: " + entity_id)
         domain = entity_id.split(".", 1)[0]
         if domain == "number":
-            await self.hass.services.async_call("number", "set_value", {"entity_id": entity_id, "value": value}, blocking=True)
+            target = float(value)
+            minimum = state.attributes.get("min")
+            maximum = state.attributes.get("max")
+            if finite_number(minimum):
+                target = max(target, float(minimum))
+            if finite_number(maximum):
+                target = min(target, float(maximum))
+            try:
+                await asyncio.wait_for(
+                    self.hass.services.async_call(
+                        "number",
+                        "set_value",
+                        {"entity_id": entity_id, "value": target},
+                        blocking=True,
+                    ),
+                    timeout=_ACTION_TIMEOUT_SECONDS,
+                )
+            except TimeoutError as err:
+                raise TimeoutError(f"Timed out writing {entity_id}") from err
         else:
             raise ValueError("Unsupported output entity")
 
@@ -585,7 +604,13 @@ class Controller:
             data = {"entity_id": entity_id}
         else:
             raise ValueError("Unsupported charger control type")
-        await self.hass.services.async_call(domain, service, data, blocking=True)
+        try:
+            await asyncio.wait_for(
+                self.hass.services.async_call(domain, service, data, blocking=True),
+                timeout=_ACTION_TIMEOUT_SECONDS,
+            )
+        except TimeoutError as err:
+            raise TimeoutError(f"Timed out calling {entity_id}") from err
 
     async def set_zero_current(self):
         """Attempt to set every configured device output to zero."""
@@ -610,7 +635,14 @@ class Controller:
             ):
                 continue
             try:
-                await self.command(charger["output"], 0)
+                if (
+                    not action_succeeded
+                    and finite_number(output_minimum)
+                    and output_minimum > 0
+                ):
+                    await self.command(charger["output"], output_minimum)
+                else:
+                    await self.command(charger["output"], 0)
             except Exception:
                 failed.append(charger["id"])
                 _LOGGER.exception("Cannot set zero output for device %s", charger["id"])
@@ -862,10 +894,9 @@ class Controller:
                         self.paused_by_dlm.discard(charger_id)
                         self.control_initialized.add(charger_id)
 
-                for charger in self.config["chargers"]:
-                    charger_id = charger["id"]
-                    if charger["mode"] == "separate_limit":
-                        await self.command(charger["requested_output"], forwarded[charger_id])
+                # Separate-request values belong to the external requester. Do not
+                # write the virtual requested-current Number back into itself;
+                # that would trigger a recursive controller.run() and can deadlock.
 
                 self.applied_targets = effective_targets
                 self.forwarded_requests = forwarded

@@ -1,5 +1,12 @@
 # Changelog
 
+# V0.7.1
+
+- Bound all charger number writes to the entity's configured minimum and maximum.
+- Limit Home Assistant pause/resume and number actions with a 5-second timeout so a failed device action cannot leave DLM locked.
+- On safety stops for numbered outputs with a positive minimum, use the minimum current instead of attempting an unsupported zero write.
+- Do not write separate-limit external requests back into their virtual requested-current Number entities; this avoids recursive DLM runs and Lock timeouts.
+
 # V0.7.0
 
 ### Changed
