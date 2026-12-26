@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-from datetime import datetime
 from math import ceil
 
 from homeassistant.util import dt as dt_util
@@ -91,7 +90,6 @@ def validate(config):
     if not isinstance(batteries, list):
         raise ValueError("Invalid battery list")
     charger_ids, outputs, action_entities, battery_ids = set(), set(), set(), set()
-    instruction_entities = set()
     for charger in chargers:
         if not isinstance(charger, dict):
             raise ValueError("Invalid charger")
@@ -187,9 +185,9 @@ def validate(config):
     for battery in batteries:
         if not isinstance(battery, dict):
             raise ValueError("Invalid battery")
-        request_source = battery.get("request_source", "number")
-        if request_source not in ("number", "eos"):
-            raise ValueError("Invalid battery request source")
+        # Legacy direct EOS sources become manual requests (0 W until Energy Manager sets one).
+        for legacy_key in ("request_source", "instruction_entity", "instruction_max_age_s"):
+            battery.pop(legacy_key, None)
         battery_id = battery.get("id")
         if (
             not isinstance(battery_id, str)
@@ -218,7 +216,6 @@ def validate(config):
             or len(power_sensor) <= 7
             or power_sensor in power_sensors
             or power_sensor in current_sensors
-            or power_sensor in instruction_entities
         ):
             raise ValueError("Invalid or duplicate battery power sensor")
         power_sensors.add(power_sensor)
@@ -254,21 +251,6 @@ def validate(config):
         priority = battery.get("priority", 1)
         if not isinstance(priority, int) or isinstance(priority, bool):
             raise ValueError("Invalid battery priority")
-        if request_source == "eos":
-            instruction_entity = battery.get("instruction_entity")
-            if (
-                not isinstance(instruction_entity, str)
-                or not instruction_entity.startswith("sensor.")
-                or len(instruction_entity) <= 7
-                or instruction_entity in instruction_entities
-                or instruction_entity in power_sensors
-                or instruction_entity in current_sensors
-            ):
-                raise ValueError("Invalid or duplicate EOS instruction sensor")
-            instruction_entities.add(instruction_entity)
-            instruction_max_age = battery.get("instruction_max_age_s", 3600)
-            if not finite_number(instruction_max_age) or instruction_max_age < 1:
-                raise ValueError("Invalid EOS instruction maximum age")
     for name, default, minimum in (
         ("margin", 1, 0),
         ("interval", 5, 1),
@@ -311,11 +293,6 @@ class Controller:
         self.charger_control_states = {
             participant["id"]: {"state": "not_evaluated"} for participant in self.participants
         }
-        self.eos_instructions = {
-            battery["id"]: None
-            for battery in self.config.get("batteries", [])
-            if battery.get("request_source", "number") == "eos"
-        }
         self.applied_targets = None
         self.forwarded_requests = {}
         self.pending_confirmations = {}
@@ -344,8 +321,6 @@ class Controller:
                 entity_ids.add(charger["power_sensor"])
         for battery in self.config.get("batteries", []):
             entity_ids.add(battery["power_sensor"])
-            if battery.get("request_source", "number") == "eos":
-                entity_ids.add(battery["instruction_entity"])
 
         reported_at = {}
         for entity_id in entity_ids:
@@ -411,64 +386,6 @@ class Controller:
         if not finite_number(value) or value < 0:
             raise ValueError("Invalid battery output: " + entity_id)
         return value / (PHASE_VOLTAGE * len(participant["phases"]))
-
-    def read_eos_charge_request(self, battery):
-        """Translate one fresh EOS battery instruction to a charge-power request."""
-        entity_id = battery["instruction_entity"]
-        state = self.hass.states.get(entity_id)
-        if state is None or state.state in ("unknown", "unavailable", "none", ""):
-            raise ValueError("Missing or unavailable EOS instruction: " + entity_id)
-        now = dt_util.utcnow()
-        timestamp = state.last_updated
-        if "generated_at" in state.attributes:
-            generated_at = state.attributes["generated_at"]
-            if not isinstance(generated_at, str):
-                raise ValueError("Invalid EOS plan timestamp: " + entity_id)
-            if generated_at.endswith("Z"):
-                generated_at = generated_at[:-1] + "+00:00"
-            try:
-                timestamp = datetime.fromisoformat(generated_at)
-            except ValueError as error:
-                raise ValueError("Invalid EOS plan timestamp: " + entity_id) from error
-            if timestamp.tzinfo is None:
-                raise ValueError("Missing EOS plan timezone: " + entity_id)
-        age = (now - timestamp).total_seconds()
-        max_age = battery.get("instruction_max_age_s", 3600)
-        report_age = (now - self._last_reported(state)).total_seconds()
-        if not 0 <= age <= max_age or not 0 <= report_age <= max_age:
-            raise ValueError("Stale EOS instruction: " + entity_id)
-
-        mode = state.state.strip().upper()
-        attributes = state.attributes
-        maximum = battery["max_charge_power_w"]
-        if mode in ("IDLE", "GRID_SUPPORT_EXPORT"):
-            requested = 0
-        elif mode == "FORCED_CHARGE":
-            factor = attributes.get("operation_mode_factor")
-            if not finite_number(factor) or not 0 <= factor <= 1:
-                raise ValueError("Invalid EOS operation mode factor: " + entity_id)
-            requested = maximum * factor
-        elif mode in ("NON_EXPORT", "SELF_CONSUMPTION"):
-            requested = maximum
-        else:
-            raise ValueError("Unsupported EOS battery operation mode: " + mode)
-
-        pv_limit = attributes.get("pv_charge_limit_w")
-        if pv_limit is not None:
-            if not finite_number(pv_limit) or pv_limit < 0:
-                raise ValueError("Invalid EOS PV charge limit: " + entity_id)
-            requested = min(requested, pv_limit)
-
-        requested = min(requested, maximum)
-        instruction = {
-            "entity_id": entity_id,
-            "mode": mode,
-            "operation_mode_factor": attributes.get("operation_mode_factor"),
-            "pv_charge_limit_w": pv_limit,
-            "requested_charge_power_w": requested,
-            "age_s": age,
-        }
-        return requested, instruction
 
     def read_charger_measurements(self, charger):
         """Use zero for unusable charger readings so node load is not understated."""
@@ -723,14 +640,8 @@ class Controller:
             self.allowed = {participant["id"]: None for participant in self.participants}
             self.maximum_allowed = {participant["id"]: None for participant in self.participants}
             self.charger_measurements = {participant["id"]: None for participant in self.participants}
-            self.eos_instructions = {battery_id: None for battery_id in self.eos_instructions}
             try:
                 requests = self.requests.copy()
-                for battery in self.config.get("batteries", []):
-                    if battery.get("request_source", "number") == "eos":
-                        request, instruction = self.read_eos_charge_request(battery)
-                        requests[battery["id"]] = request
-                        self.eos_instructions[battery["id"]] = instruction
                 nodes = [
                     Node(node["id"], node.get("parent"), node["limits"],
                          {phase: self.read(entity, allow_negative=True) for phase, entity in node["sensors"].items()},

@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+# V0.7.0
+
+- Remove the direct EOS connection: HA Energy Manager owns EOS communication and writes only requested values to DLM's request numbers. DLM remains the safety/allocation instance and never increases a request.
+- Migrate legacy EOS-sourced batteries to the manual request (0 W) instead of failing, so a stale plan can never be reused.
+
 # V0.6.1
 
 - Allow an EOS Home Assistant instruction sensor to replace the manual virtual battery request, without adding vendor-specific device control or changing the writable battery limit output.

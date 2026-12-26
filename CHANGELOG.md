@@ -1,5 +1,15 @@
 # Changelog
 
+# V0.7.0
+
+### Changed
+
+- Adapt to the HA Energy Manager integration (EM -> EOS -> EM -> DLM -> hardware). Battery charge requests now arrive only through the virtual W number.
+
+### Removed
+
+- Remove the direct Akkudoktor-EOS instruction-sensor request source, its settings, panel fields and diagnostic attribute. Existing EOS-configured batteries migrate to the manual request and start at 0 W until Energy Manager sets a value.
+
 # V0.6.1
 
 ### Added

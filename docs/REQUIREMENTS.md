@@ -21,10 +21,9 @@
 - Do not send a positive fallback if a number entity rejects 0 A; report the failure explicitly and do not claim a physical pause.
 - Optionally configure manufacturer-independent Home Assistant button, select, or switch pause/resume actions per charger without making them required outputs or creating additional entities.
 - Support batteries as separate power-based participants with virtual W charging requests, a configured writable W number output, and a priority shared with chargers.
-- Allow battery charge requests to come from a fresh Akkudoktor-EOS Home Assistant instruction sensor; translate supported charge modes and limits without treating discharge controls as charge requests.
-- Reject stale, unavailable, malformed, or unsupported EOS instructions fail-closed, and expose the accepted instruction and derived request for diagnosis.
 - Require fresh signed battery power feedback, normalize charge/discharge sign explicitly, estimate phase current conservatively over user-selected phases, and confirm reductions before redistributing capacity.
 - Keep battery control charge-only: do not activate charging/discharging modes, grid charging, discharge setpoints, or state-of-charge limits.
 - Set a current limit before resuming a charger, and resume only when an external request reaches its minimum current.
 - After current reductions, require fresh measured current or power to remain within the new target for a configurable duration before reallocating released capacity; keep increases blocked when feedback is missing, stale, above target, or timed out.
 - Explicitly document safety limitations and do not replace independent electrical protection.
+- Receive battery charge requests only through the virtual W number (written by HA Energy Manager or another external application); DLM has no direct EOS connection. Legacy EOS source settings are migrated to the manual request and start at 0 W.
