@@ -84,7 +84,7 @@
 
 - Add optional per-distribution active-power limits with separate W sensor inputs for distributions and chargers; apply hierarchical watt headroom alongside existing per-phase amp limits.
 - Show configured power measurements and limits in the setup panel.
-- Convert requested current to a nominal power budget using 230 V per active phase, following evcc's approach; document that this is a model, not an electrical protection guarantee.
+- Convert requested current to a nominal power budget using 230 V per active phase; document that this is a model, not an electrical protection guarantee.
 
 # V0.1.6
 
