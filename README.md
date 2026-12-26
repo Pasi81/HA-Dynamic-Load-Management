@@ -2,7 +2,7 @@
 
 # Dynamic Load Management
 
-Version: V0.7.0
+Version: V0.7.1
 
 Herstellerunabhängiger, phasengenauer und kaskadierbarer Lastmanagement-Prototyp für Home Assistant. Er verteilt externe Ladewünsche nach dem Mindeststromprinzip: Zuerst erhalten alle anfordernden Ladestationen ihren Mindeststrom, danach wird verbleibende Kapazität nach Priorität verteilt. Reicht die Kapazität nicht für alle Mindestströme, entscheidet die Priorität über die vollständig gewährten Mindestströme.
 
